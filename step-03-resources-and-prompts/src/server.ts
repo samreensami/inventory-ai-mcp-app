@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import type { NotesChanged } from "./notes/events";
+import { registerSummarizeNotes } from "./prompts/summarize-notes";
 import { registerNoteResources } from "./resources/note-resource";
 import { registerCreateNote } from "./tools/create-note";
 import { registerDeleteNote } from "./tools/delete-note";
@@ -29,6 +30,9 @@ export function createServer(notesChanged: NotesChanged): McpServer {
 
   // Resources: the host app or user decides what to attach.
   registerNoteResources(server);
+
+  // Prompts: the user decides when to run them.
+  registerSummarizeNotes(server);
 
   return server;
 }

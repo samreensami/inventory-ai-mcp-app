@@ -284,6 +284,53 @@ describe("notes as resources (note://{id})", () => {
   });
 });
 
+type PromptResult = { messages: { role: string; content: { type: string; text: string } }[] };
+const getPrompt = (args: Record<string, string>) =>
+  rpc("prompts/get", { name: "summarize_notes", arguments: args }, "summarize_notes");
+
+describe("summarize_notes prompt", () => {
+  it("is listed with one optional tag argument", async () => {
+    const listed = await rpc("prompts/list", {});
+    const prompts = listed.result?.prompts as { name: string; arguments?: { name: string; required?: boolean }[] }[];
+    const prompt = prompts.find((p) => p.name === "summarize_notes");
+    expect(prompt?.arguments).toHaveLength(1);
+    expect(prompt?.arguments?.[0]).toMatchObject({ name: "tag" });
+    expect(prompt?.arguments?.[0]?.required).not.toBe(true);
+  });
+
+  it("tells the model to use the notes tools and resources", async () => {
+    const got = await getPrompt({});
+    expect(got.error).toBeUndefined();
+    const { messages } = got.result as unknown as PromptResult;
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.role).toBe("user");
+    const text = messages[0]?.content.text ?? "";
+    for (const word of ["list_notes", "nextCursor", "get_note", "note://{id}", "data"]) expect(text).toContain(word);
+    expect(text).toContain("Use every note.");
+  });
+
+  it("reads the tag as a note kind or an account name", async () => {
+    const byKind = (await getPrompt({ tag: "Meeting" })).result as unknown as PromptResult;
+    expect(byKind.messages[0]?.content.text).toContain('kind is exactly "meeting"');
+
+    const byAccount = (await getPrompt({ tag: "Karachi Foods" })).result as unknown as PromptResult;
+    expect(byAccount.messages[0]?.content.text).toContain('account matches "Karachi Foods"');
+  });
+
+  it("rejects a tag that is too long", async () => {
+    expect((await getPrompt({ tag: "x".repeat(101) })).error?.code).toBe(-32602);
+  });
+
+  it("autocompletes the tag with note kinds", async () => {
+    const done = await rpc("completion/complete", {
+      ref: { type: "ref/prompt", name: "summarize_notes" },
+      argument: { name: "tag", value: "f" },
+    });
+    expect(done.error).toBeUndefined();
+    expect((done.result?.completion as { values: string[] }).values).toEqual(["follow_up"]);
+  });
+});
+
 interface Notification {
   method: string;
   params?: { notifications?: Record<string, unknown> };
