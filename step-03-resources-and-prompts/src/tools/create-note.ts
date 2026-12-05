@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { NotesChanged } from "../notes/events";
 import { noteKindSchema, noteSchema } from "../notes/schema";
 import { createNote } from "../notes/store";
 import { CHECK_BEFORE_RETRY, storageError } from "./errors";
@@ -21,7 +22,7 @@ const inputSchema = z.object({
 });
 
 /** Registers the create_note tool on one request's server. */
-export function registerCreateNote(server: McpServer): void {
+export function registerCreateNote(server: McpServer, notesChanged: NotesChanged): void {
   server.registerTool(
     "create_note",
     {
@@ -45,6 +46,8 @@ export function registerCreateNote(server: McpServer): void {
       } catch {
         return storageError("save the note", CHECK_BEFORE_RETRY);
       }
+      // Only after the write succeeded: the resource list really has changed.
+      notesChanged();
       return {
         content: [{ type: "text", text: `Saved note ${note.id} for ${note.account}.` }],
         structuredContent: note,

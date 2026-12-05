@@ -187,6 +187,167 @@ describe("notes tools (stored in Workers KV)", () => {
   });
 });
 
+interface RpcResponse {
+  id: number;
+  result?: Record<string, unknown>;
+  error?: { code: number; message: string; data?: unknown };
+}
+
+/** Sends any JSON-RPC request through the Worker, with the 2026-07-28 headers. */
+async function rpc(method: string, params: Record<string, unknown>, mcpName?: string): Promise<RpcResponse> {
+  const id = nextId++;
+  const response = await exports.default.fetch(
+    new Request("https://example.com/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": PROTOCOL_VERSION,
+        "mcp-method": method,
+        // resources/read repeats the URI in Mcp-Name, as tools/call repeats the tool name.
+        ...(mcpName !== undefined && { "mcp-name": mcpName }),
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        method,
+        params: {
+          ...params,
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      }),
+    }),
+  );
+  const body = (await response.json()) as RpcResponse;
+  expect(body.id).toBe(id);
+  return body;
+}
+
+const readResource = (uri: string) => rpc("resources/read", { uri }, uri);
+
+async function createNoteId(account: string, text: string, kind = "general"): Promise<string> {
+  const created = await callTool("create_note", { account, kind, text });
+  return created.result?.structuredContent?.id as string;
+}
+
+describe("notes as resources (note://{id})", () => {
+  it("lists the template, lists a new note, and reads its text back", async () => {
+    const templates = await rpc("resources/templates/list", {});
+    const list = templates.result?.resourceTemplates as { uriTemplate: string; mimeType?: string }[];
+    expect(list.map((t) => t.uriTemplate)).toContain("note://{id}");
+
+    const id = await createNoteId("Lahore Mart", "Wants 20 cartons of tea before Eid.", "meeting");
+    const uri = `note://${id}`;
+
+    const listed = await rpc("resources/list", {});
+    const resources = listed.result?.resources as { uri: string; name: string; title?: string; mimeType?: string }[];
+    const entry = resources.find((r) => r.uri === uri);
+    expect(entry).toMatchObject({ name: id, mimeType: "text/markdown" });
+    expect(entry?.title).toContain("Lahore Mart");
+
+    const read = await readResource(uri);
+    expect(read.error).toBeUndefined();
+    const contents = read.result?.contents as { uri: string; mimeType: string; text: string }[];
+    expect(contents).toHaveLength(1);
+    expect(contents[0]).toMatchObject({ uri, mimeType: "text/markdown" });
+    expect(contents[0]?.text).toContain("Lahore Mart");
+    expect(contents[0]?.text).toContain("> Wants 20 cartons of tea before Eid.");
+  });
+
+  it("answers -32602 'not found' for a missing, malformed or deleted note", async () => {
+    for (const uri of [`note://note_${crypto.randomUUID()}`, "note://123"]) {
+      const read = await readResource(uri);
+      expect(read.result).toBeUndefined();
+      expect(read.error?.code).toBe(-32602);
+    }
+
+    const id = await createNoteId("Quetta Stores", "temporary");
+    await callTool("delete_note", { id });
+    expect((await readResource(`note://${id}`)).error?.code).toBe(-32602);
+  });
+
+  it("accepts a subscriptions/listen stream for resource list changes", async () => {
+    const listen = await openListenStream();
+    // The acknowledgement always comes first. It lists only the change types the
+    // server advertises, so this proves resources.listChanged is declared.
+    const ack = await listen.next();
+    expect(ack.method).toBe("notifications/subscriptions/acknowledged");
+    expect(ack.params?.notifications).toEqual({ resourcesListChanged: true });
+    await listen.close();
+    // Delivery itself (create_note -> list_changed on this stream) is checked by
+    // hand with the two curl commands in NOTES.md, against `npm run dev`. The test
+    // runner's fetch() can't let one request write to another request's stream
+    // ("Cannot perform I/O on behalf of a different request"), but wrangler dev can.
+  });
+});
+
+interface Notification {
+  method: string;
+  params?: { notifications?: Record<string, unknown> };
+}
+
+/** Opens a subscriptions/listen stream (Server-Sent Events) and reads one message at a time. */
+async function openListenStream(): Promise<{ next(): Promise<Notification>; close(): Promise<void> }> {
+  const controller = new AbortController();
+  const response = await exports.default.fetch(
+    new Request("https://example.com/mcp", {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": PROTOCOL_VERSION,
+        "mcp-method": "subscriptions/listen",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: nextId++,
+        method: "subscriptions/listen",
+        params: {
+          notifications: { resourcesListChanged: true },
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      }),
+    }),
+  );
+  expect(response.headers.get("content-type")).toContain("text/event-stream");
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+
+  return {
+    async next() {
+      // SSE events end with a blank line; each data: line holds one JSON-RPC message.
+      for (;;) {
+        const end = buffer.indexOf("\n\n");
+        if (end !== -1) {
+          const event = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          const data = event
+            .split("\n")
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trim())
+            .join("");
+          if (data) return JSON.parse(data) as Notification;
+          continue; // a comment or keep-alive, not a message
+        }
+        const { value, done } = await reader.read();
+        if (done) throw new Error("listen stream closed before the next message");
+        buffer += value.replaceAll("\r\n", "\n");
+      }
+    },
+    async close() {
+      controller.abort();
+      await reader.cancel().catch(() => {});
+    },
+  };
+}
+
 describe("tool annotations (what hosts use to decide when to ask the user)", () => {
   it("marks the read tools read-only and delete_note destructive", async () => {
     const tools = Object.fromEntries((await listTools()).map((t) => [t.name, t]));

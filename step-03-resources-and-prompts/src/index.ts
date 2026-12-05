@@ -2,9 +2,17 @@ import { createMcpHandler } from "agents/mcp/server";
 import { createServer } from "./server";
 
 // Created once, when the Worker starts. The handler keeps no request data:
-// on every request it calls createServer() to build a fresh MCP server.
-// We pass the factory itself, never a server we built ahead of time.
-const mcpHandler = createMcpHandler(createServer, { route: "/mcp" });
+// on every request it calls the factory to build a fresh MCP server.
+// We pass a factory, never a server we built ahead of time.
+const mcpHandler = createMcpHandler(() => createServer(notesChanged), { route: "/mcp" });
+
+// After a note is saved or deleted, tell clients to re-run resources/list.
+// notify publishes notifications/resources/list_changed to every
+// subscriptions/listen stream that this handler is holding open right now,
+// in this Worker instance. Clients with no open stream simply refresh later.
+function notesChanged(): void {
+  mcpHandler.notify.resourcesChanged();
+}
 
 // The Worker entry point. It is an object with fetch(), not the handler itself,
 // because Wrangler treats a default-exported function as a different kind of entry point.

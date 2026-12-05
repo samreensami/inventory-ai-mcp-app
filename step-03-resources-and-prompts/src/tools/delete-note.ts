@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { NotesChanged } from "../notes/events";
 import { noteIdSchema } from "../notes/schema";
 import { deleteNote } from "../notes/store";
 import { CHECK_BEFORE_RETRY, storageError, toolError } from "./errors";
@@ -12,7 +13,7 @@ const outputSchema = z.object({
 });
 
 /** Registers the delete_note tool on one request's server. */
-export function registerDeleteNote(server: McpServer): void {
+export function registerDeleteNote(server: McpServer, notesChanged: NotesChanged): void {
   server.registerTool(
     "delete_note",
     {
@@ -42,6 +43,8 @@ export function registerDeleteNote(server: McpServer): void {
         );
       }
 
+      // Only when a note was really removed; a miss changes nothing.
+      notesChanged();
       return {
         content: [{ type: "text", text: `Deleted note ${id}.` }],
         structuredContent: { deleted: true as const, id },
