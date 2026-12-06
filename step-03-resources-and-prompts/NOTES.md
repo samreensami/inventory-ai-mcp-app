@@ -1,4 +1,4 @@
-https://learn-mcp-step-03.techbitz-ai-solutions.workers.dev/mcp (placeholder: confirm after `npm run deploy`)
+https://learn-mcp-step-03.techbitz-ai-solutions.workers.dev/mcp
 
 # Step 03 notes: Resources and prompts
 
@@ -21,6 +21,15 @@ In a third window, create a note while the stream is open:
 ```
 
 The listen window shows `notifications/subscriptions/acknowledged`, then `notifications/resources/list_changed`. Press Ctrl+C to close it.
+
+## How clients showed it
+
+| Client | What I saw | Evidence |
+|---|---|---|
+| claude.ai / Claude Desktop (Chat) | Created notes through the tools. | `claude.png` |
+| Claude Desktop (Code tab) | Showed neither the note resources in its `@` menu nor `summarize_notes` in its slash menu. | — |
+| MCP Inspector 2.18.0 (connected as protocol `2025-11-25`) | Listed the `note://{id}` template and both notes, read the Karachi Foods note, and built the prompt for tag `"Karachi"`. | `inspector-resource.png`, `inspector-prompt.png` |
+| ChatGPT | Not tested: custom MCP connectors need a paid plan with developer mode, which I don't have. | — |
 
 ## Tool, resource or prompt?
 
@@ -67,3 +76,11 @@ The rule I used: **who should decide when it happens?** The model decides → to
 | **What it can hold** | One message template with string arguments | Instructions plus supporting files the model can open as it goes |
 
 **Why a skill works better across clients:** it doesn't need a menu in the host. The model finds it from the description and reads it through `resources/read`, a standard method every client that supports resources already has. A prompt needs each client to build its own menu for it, and that is exactly where clients differ. The Skills over MCP extension is still rolling out, so check each client's support (see the [extensions client matrix](https://modelcontextprotocol.io/extensions/client-matrix)). The skill doesn't depend on a client UI, though, so it is the more portable place for a procedure like "summarize my notes".
+
+## Reflection
+
+Learned: Resources are chosen by the user (or the app), while the model chooses tools.
+
+Hard: At first I couldn't find the Step 03 connector, and the Code tab didn't show the resources. I added the "Stockroom Notes 03" connector and checked the resources in the MCP Inspector.
+
+Next on my own: Learn how to build an update_note tool, and learn about skills (step 10).
