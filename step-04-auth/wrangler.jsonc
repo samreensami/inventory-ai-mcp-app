@@ -16,6 +16,18 @@
       "id": "51afcf45349241fba347bc2d90390d14"
     }
   ],
+  // Better Auth's database: users, sessions, companies, members and OAuth clients.
+  // Auth data only; business data never goes in D1. Its own database per step,
+  // so step 4's migrations can never touch another step.
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-04-auth",
+      "database_id": "4286b92e-014d-4a82-87a7-773b6de3b28e",
+      // Better Auth's generated SQL goes here in instruction 4.
+      "migrations_dir": "migrations"
+    }
+  ],
   "observability": {
     "enabled": true
   }
