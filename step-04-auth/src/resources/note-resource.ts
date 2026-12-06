@@ -1,5 +1,6 @@
 import { type McpServer, ResourceNotFoundError, ResourceTemplate } from "@modelcontextprotocol/server";
 import { type Note, noteIdSchema } from "../notes/schema";
+import { requireIdentity } from "../auth/identity";
 import { getNote, listNotes } from "../notes/store";
 
 // Each note is also a resource: read-only data at a fixed address that the
@@ -47,8 +48,8 @@ export function registerNoteResources(server: McpServer): void {
     new ResourceTemplate(NOTE_URI_TEMPLATE, {
       // Feeds resources/list. Summaries come from KV metadata, so this never
       // reads every note just to build the list.
-      list: async () => {
-        const { notes } = await listNotes(LIST_LIMIT);
+      list: async (ctx) => {
+        const { notes } = await listNotes(requireIdentity(ctx), LIST_LIMIT);
         return {
           resources: notes.map((n) => ({
             uri: noteUri(n.id),
@@ -67,14 +68,14 @@ export function registerNoteResources(server: McpServer): void {
         `The resource list shows the newest ${LIST_LIMIT} notes; use the list_notes tool to page through older ones.`,
       mimeType: MIME_TYPE,
     },
-    async (uri, variables) => {
+    async (uri, variables, ctx) => {
       // A URI is an address the client sends us, so check it like any input.
       const raw = Array.isArray(variables.id) ? variables.id[0] : variables.id;
       const parsed = noteIdSchema.safeParse(raw);
       // A malformed ID and a missing note look the same: "not found" (-32602).
       if (!parsed.success) throw new ResourceNotFoundError(uri.href);
 
-      const note = await getNote(parsed.data);
+      const note = await getNote(requireIdentity(ctx), parsed.data);
       if (note === null) throw new ResourceNotFoundError(uri.href);
 
       return {

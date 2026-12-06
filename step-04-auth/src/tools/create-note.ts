@@ -1,9 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { hasScope, requireIdentity } from "../auth/identity";
 import type { NotesChanged } from "../notes/events";
 import { noteKindSchema, noteSchema } from "../notes/schema";
 import { createNote } from "../notes/store";
-import { CHECK_BEFORE_RETRY, storageError } from "./errors";
+import { CHECK_BEFORE_RETRY, missingScope, storageError } from "./errors";
 
 const inputSchema = z.object({
   account: z
@@ -39,10 +40,12 @@ export function registerCreateNote(server: McpServer, notesChanged: NotesChanged
         openWorldHint: false,
       },
     },
-    async ({ account, kind, text }) => {
+    async ({ account, kind, text }, ctx) => {
+      const identity = requireIdentity(ctx);
+      if (!hasScope(identity, "notes:write")) return missingScope("notes:write", "save notes");
       let note;
       try {
-        note = await createNote({ account, kind, text });
+        note = await createNote(identity, { account, kind, text });
       } catch {
         return storageError("save the note", CHECK_BEFORE_RETRY);
       }

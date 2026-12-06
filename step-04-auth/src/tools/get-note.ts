@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { requireIdentity } from "../auth/identity";
 import { noteIdSchema, noteSchema } from "../notes/schema";
 import { getNote } from "../notes/store";
 import { RETRY_READ, storageError, toolError } from "./errors";
@@ -24,10 +25,11 @@ export function registerGetNote(server: McpServer): void {
         openWorldHint: false,
       },
     },
-    async ({ id }) => {
+    async ({ id }, ctx) => {
+      const identity = requireIdentity(ctx);
       let note;
       try {
-        note = await getNote(id);
+        note = await getNote(identity, id);
       } catch {
         return storageError("read the note", RETRY_READ);
       }

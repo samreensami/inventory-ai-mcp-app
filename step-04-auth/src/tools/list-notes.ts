@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { requireIdentity } from "../auth/identity";
 import { noteSummarySchema } from "../notes/schema";
 import { listNotes } from "../notes/store";
 import { RETRY_READ, storageError, toolError } from "./errors";
@@ -47,10 +48,11 @@ export function registerListNotes(server: McpServer): void {
         openWorldHint: false,
       },
     },
-    async ({ limit, cursor }) => {
+    async ({ limit, cursor }, ctx) => {
+      const identity = requireIdentity(ctx);
       let page;
       try {
-        page = await listNotes(limit, cursor);
+        page = await listNotes(identity, limit, cursor);
       } catch {
         // KV rejects a cursor it did not issue. Only blame the cursor if one
         // was sent; otherwise the store itself failed.

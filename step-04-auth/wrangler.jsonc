@@ -28,6 +28,13 @@
       "migrations_dir": "migrations"
     }
   ],
+  // The public URL of the deployed Worker: Better Auth's base URL, the OAuth
+  // issuer, and (with /mcp) the audience every access token must carry.
+  // .dev.vars overrides it with http://localhost:8787 for `wrangler dev`.
+  // BETTER_AUTH_SECRET is a secret, set with `wrangler secret put`, never here.
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-04.techbitz-ai-solutions.workers.dev"
+  },
   "observability": {
     "enabled": true
   }

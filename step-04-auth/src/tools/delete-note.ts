@@ -1,9 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { hasScope, requireIdentity } from "../auth/identity";
 import type { NotesChanged } from "../notes/events";
 import { noteIdSchema } from "../notes/schema";
 import { deleteNote } from "../notes/store";
-import { CHECK_BEFORE_RETRY, storageError, toolError } from "./errors";
+import { CHECK_BEFORE_RETRY, missingScope, storageError, toolError } from "./errors";
 
 const inputSchema = z.object({ id: noteIdSchema });
 
@@ -30,10 +31,12 @@ export function registerDeleteNote(server: McpServer, notesChanged: NotesChanged
         openWorldHint: false,
       },
     },
-    async ({ id }) => {
+    async ({ id }, ctx) => {
+      const identity = requireIdentity(ctx);
+      if (!hasScope(identity, "notes:write")) return missingScope("notes:write", "delete notes");
       let deleted;
       try {
-        deleted = await deleteNote(id);
+        deleted = await deleteNote(identity, id);
       } catch {
         return storageError("delete the note", CHECK_BEFORE_RETRY);
       }

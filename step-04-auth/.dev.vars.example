@@ -1,3 +1,10 @@
 # Local secrets for `wrangler dev` go in .dev.vars (never committed).
-# Step 04 needs no secrets yet. Later steps add placeholders here, for example:
-# BETTER_AUTH_SECRET="replace-me"
+# Copy this file to .dev.vars and fill in your own values.
+
+# Where the Worker runs locally. The deployed URL is set in wrangler.jsonc.
+BETTER_AUTH_URL="http://localhost:8787"
+
+# Signs sessions and the OAuth flow's signed query. Generate a long random value, e.g.
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+# Set the production one with: npx wrangler secret put BETTER_AUTH_SECRET
+BETTER_AUTH_SECRET="replace-me"

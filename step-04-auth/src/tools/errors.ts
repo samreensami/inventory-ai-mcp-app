@@ -20,6 +20,19 @@ export function storageError(action: string, nextStep: string): ToolError {
   return toolError(`Could not ${action} because the notes store did not respond. ${nextStep}`);
 }
 
+/** The token was granted without a scope this tool needs (book lesson 18.7). */
+export function missingScope(scope: string, action: string): ToolError {
+  return toolError(
+    `Forbidden (403): this connection was not granted the "${scope}" scope, so it can't ${action}. ` +
+      "Reconnect the server and allow that permission on the consent screen.",
+  );
+}
+
+/** The caller's role in their company is too low (book lesson 18.7). */
+export function forbidden(text: string): ToolError {
+  return toolError(`Forbidden (403): ${text}`);
+}
+
 export const RETRY_READ = "Try the same call again in a moment.";
 export const CHECK_BEFORE_RETRY =
   "It may or may not have finished, so call list_notes to check before trying again.";

@@ -1,5 +1,6 @@
 import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { createUser, MCP_URL, tokenFor } from "./helpers";
 
 const PROTOCOL_VERSION = "2026-07-28";
 
@@ -16,14 +17,23 @@ interface ToolResponse {
 
 let nextId = 1;
 
+// Since step 4, /mcp needs a signed-in user. These step 2 and 3 tests all run
+// as one freshly signed-up user, the admin of their own personal company.
+let token = "";
+beforeAll(async () => {
+  token = await tokenFor(await createUser("Notes tester"));
+});
+
 /** Sends one tools/call request through the Worker, the way an MCP client would. */
 async function callTool(name: string, args: Record<string, unknown>): Promise<ToolResponse> {
   const id = nextId++;
   const response = await exports.default.fetch(
-    new Request("https://example.com/mcp", {
+    new Request(MCP_URL, {
       method: "POST",
       headers: {
         "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+        host: "localhost:8787",
         accept: "application/json, text/event-stream",
         // The 2026-07-28 spec repeats the method and tool name in headers,
         // and every request carries its own protocol version (there is no handshake).
@@ -57,10 +67,12 @@ async function listTools(): Promise<
   { name: string; annotations?: Record<string, boolean>; outputSchema?: unknown }[]
 > {
   const response = await exports.default.fetch(
-    new Request("https://example.com/mcp", {
+    new Request(MCP_URL, {
       method: "POST",
       headers: {
         "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+        host: "localhost:8787",
         accept: "application/json, text/event-stream",
         "mcp-protocol-version": PROTOCOL_VERSION,
         "mcp-method": "tools/list",
@@ -197,10 +209,12 @@ interface RpcResponse {
 async function rpc(method: string, params: Record<string, unknown>, mcpName?: string): Promise<RpcResponse> {
   const id = nextId++;
   const response = await exports.default.fetch(
-    new Request("https://example.com/mcp", {
+    new Request(MCP_URL, {
       method: "POST",
       headers: {
         "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+        host: "localhost:8787",
         accept: "application/json, text/event-stream",
         "mcp-protocol-version": PROTOCOL_VERSION,
         "mcp-method": method,
@@ -340,11 +354,13 @@ interface Notification {
 async function openListenStream(): Promise<{ next(): Promise<Notification>; close(): Promise<void> }> {
   const controller = new AbortController();
   const response = await exports.default.fetch(
-    new Request("https://example.com/mcp", {
+    new Request(MCP_URL, {
       method: "POST",
       signal: controller.signal,
       headers: {
         "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+        host: "localhost:8787",
         accept: "application/json, text/event-stream",
         "mcp-protocol-version": PROTOCOL_VERSION,
         "mcp-method": "subscriptions/listen",
@@ -398,12 +414,19 @@ async function openListenStream(): Promise<{ next(): Promise<Notification>; clos
 describe("tool annotations (what hosts use to decide when to ask the user)", () => {
   it("marks the read tools read-only and delete_note destructive", async () => {
     const tools = Object.fromEntries((await listTools()).map((t) => [t.name, t]));
-    expect(Object.keys(tools).sort()).toEqual(["create_note", "delete_note", "get_note", "list_notes"]);
+    expect(Object.keys(tools).sort()).toEqual([
+      "create_note",
+      "delete_note",
+      "get_note",
+      "list_company_members",
+      "list_notes",
+    ]);
 
     expect(tools.list_notes?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     expect(tools.get_note?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     expect(tools.create_note?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: false });
     expect(tools.delete_note?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+    expect(tools.list_company_members?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
 
     // Every tool declares the shape of its structured content.
     for (const tool of Object.values(tools)) expect(tool.outputSchema).toBeDefined();
