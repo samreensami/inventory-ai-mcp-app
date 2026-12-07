@@ -1,10 +1,9 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler } from "agents/mcp/server";
 import { env } from "cloudflare:workers";
-import { z } from "zod";
 import { getAuth } from "./auth/auth";
 import { MCP_PATH, REQUIRED_SCOPES, SCOPES } from "./auth/create-auth";
-import { type Identity, toAuthInfo } from "./auth/identity";
+import { type Identity, claimsSchema, toAuthInfo } from "./auth/identity";
 import { findRole } from "./auth/memberships";
 import { consentPage, selectCompanyPage, signInPage } from "./auth/pages";
 import { createServer } from "./server";
@@ -12,7 +11,12 @@ import { createServer } from "./server";
 // Created once, when the Worker starts. The handler keeps no request data:
 // on every request it calls the factory to build a fresh MCP server.
 // We pass a factory, never a server we built ahead of time.
-const mcpHandler = createMcpHandler(() => createServer(notesChanged), { route: MCP_PATH });
+//
+// corsOptions: false — no Access-Control-Allow-Origin on /mcp. Claude and
+// ChatGPT call the server from their own backends, not from a web page, so
+// no browser page needs to read our answers. The handler still refuses
+// requests that carry a foreign browser Origin (DNS-rebinding protection).
+const mcpHandler = createMcpHandler(() => createServer(notesChanged), { route: MCP_PATH, corsOptions: false });
 
 // After a note is saved or deleted, tell clients to re-run resources/list.
 // notify publishes notifications/resources/list_changed to every
@@ -24,16 +28,6 @@ function notesChanged(): void {
 
 const RESOURCE = `${env.BETTER_AUTH_URL}${MCP_PATH}`;
 const RESOURCE_METADATA_URL = `${env.BETTER_AUTH_URL}/.well-known/oauth-protected-resource${MCP_PATH}`;
-
-// The claims we rely on. requireMcpAuth has already checked the signature,
-// issuer, audience (this server's /mcp URL), expiry, azp and required scope.
-const claimsSchema = z.object({
-  sub: z.string().min(1),
-  azp: z.string().min(1),
-  org_id: z.string().min(1),
-  scope: z.string().default(""),
-  exp: z.number().optional(),
-});
 
 /**
  * 401 for a token that is valid but no longer good for anything: the user has

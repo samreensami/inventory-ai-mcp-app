@@ -29,7 +29,19 @@ export interface AuthConfig {
   secret: string;
 }
 
+/** At least 32 characters: the secret encrypts the JWT signing keys and signs every session and OAuth query. */
+export const MIN_SECRET_LENGTH = 32;
+
 export function createAuth({ db, baseURL, secret }: AuthConfig) {
+  // Fail closed. Without this check, a missing secret (forgot `wrangler secret
+  // put`) or the placeholder from .dev.vars.example would start the server
+  // with a guessable key.
+  if (!secret || secret.length < MIN_SECRET_LENGTH || secret === "replace-me") {
+    throw new Error(
+      `BETTER_AUTH_SECRET is missing or too short (needs ${MIN_SECRET_LENGTH}+ random characters). ` +
+        "Set it with `npx wrangler secret put BETTER_AUTH_SECRET`, or in .dev.vars for local work.",
+    );
+  }
   const resource = `${baseURL}${MCP_PATH}`;
 
   const auth = betterAuth({

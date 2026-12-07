@@ -16,6 +16,22 @@ export const identitySchema = z.object({
 });
 
 export type Identity = z.infer<typeof identitySchema>;
+
+/**
+ * The access-token claims /mcp relies on. requireMcpAuth has already checked
+ * the signature, issuer, audience (this server's /mcp URL), expiry, azp and
+ * required scope before these are parsed.
+ */
+export const claimsSchema = z.object({
+  sub: z.string().min(1),
+  azp: z.string().min(1),
+  org_id: z.string().min(1),
+  scope: z.string().default(""),
+  // Required, not optional: a token without exp would never expire. Our
+  // server always sets it, so we refuse one that doesn't rather than rely on
+  // the verifier library to insist on it.
+  exp: z.number().int().positive(),
+});
 export type { Role };
 
 /** Thrown when a handler runs without a verified identity. index.ts never lets that happen. */
