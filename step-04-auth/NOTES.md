@@ -25,6 +25,10 @@ Checked token validation, issuer and audience, redirect URIs, secret handling, C
 
 Redeployed after the fixes; a signed-in call from Claude still worked afterwards.
 
+## Project defence
+
+https://youtu.be/_hWZMKHC2j4
+
 ## Reflection
 
 Learned: I can connect and test a custom MCP connector on the free ChatGPT plan (Plugins → Add custom MCP server).
