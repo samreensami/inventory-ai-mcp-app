@@ -27,7 +27,8 @@ Redeployed after the fixes; a signed-in call from Claude still worked afterwards
 
 ## Reflection
 
-<!-- Write these three lines in your own words. -->
-- What I learned:
-- What was hard, and how I got past it:
-- What I will learn next on my own:
+Learned: I can connect and test a custom MCP connector on the free ChatGPT plan (Plugins → Add custom MCP server).
+
+Hard: Nothing was really hard, but a lot was new for me to learn.
+
+Next on my own: Learn email verification and SSO, and test the member role.
