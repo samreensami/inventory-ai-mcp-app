@@ -1,4 +1,4 @@
-import { DatabaseUnavailableError, withClient } from "../db/client";
+import type { TenantDb } from "../db/tenant";
 
 // What describe_schema reports: the tables, their columns, their keys and
 // constraints, read from Postgres's own catalog, so the answer always matches
@@ -58,42 +58,35 @@ const COUNTS_SQL = `
   UNION ALL SELECT 'order_items', count(*)::int FROM order_items WHERE org_id = $1
   UNION ALL SELECT 'staging.flat_sales', count(*)::int FROM staging.flat_sales WHERE org_id = $1`;
 
-export async function describeSchema(orgId: string, includeStaging: boolean): Promise<TableInfo[]> {
-  const names: string[] = [...SALES_TABLES, ...(includeStaging ? [STAGING_TABLE] : [])];
-  try {
-    return await withClient(async (client) => {
-      const tables = await client.query<{ table: string; description: string | null; columns: ColumnInfo[] }>(
-        TABLES_SQL,
-        [names],
-      );
-      const constraints = await client.query<{ table: string; kind: string; definition: string }>(CONSTRAINTS_SQL, [
-        names,
-      ]);
-      const counts = await client.query<{ table: string; n: number }>(COUNTS_SQL, [orgId]);
+/** Every query this file runs, for the query check in test/query-check.test.ts. */
+export const SCHEMA_QUERIES = { TABLES_SQL, CONSTRAINTS_SQL, COUNTS_SQL };
 
-      const byName = new Map(tables.rows.map((t) => [t.table, t]));
-      // Keep the order of `names`: from categories down to order_items.
-      return names.flatMap((name): TableInfo[] => {
-        const table = byName.get(name);
-        if (!table) return [];
-        const of = (kind: string) =>
-          constraints.rows.filter((c) => c.table === name && c.kind === kind).map((c) => c.definition);
-        return [
-          {
-            table: name,
-            description: table.description,
-            columns: table.columns,
-            primaryKey: of("p")[0] ?? null,
-            foreignKeys: of("f"),
-            unique: of("u"),
-            checks: of("c"),
-            rowsForYourCompany: counts.rows.find((c) => c.table === name)?.n ?? 0,
-          },
-        ];
-      });
-    });
-  } catch (error) {
-    console.error("describe_schema failed:", error instanceof Error ? error.message : error);
-    throw new DatabaseUnavailableError(error);
-  }
+export async function describeSchema(db: TenantDb, includeStaging: boolean): Promise<TableInfo[]> {
+  const names: string[] = [...SALES_TABLES, ...(includeStaging ? [STAGING_TABLE] : [])];
+  const tables = await db.query<{ table: string; description: string | null; columns: ColumnInfo[] }>(TABLES_SQL, [
+    names,
+  ]);
+  const constraints = await db.query<{ table: string; kind: string; definition: string }>(CONSTRAINTS_SQL, [names]);
+  const counts = await db.query<{ table: string; n: number }>(COUNTS_SQL, [db.orgId]);
+
+  const byName = new Map(tables.map((t) => [t.table, t]));
+  // Keep the order of `names`: from categories down to order_items.
+  return names.flatMap((name): TableInfo[] => {
+    const table = byName.get(name);
+    if (!table) return [];
+    const of = (kind: string) =>
+      constraints.filter((c) => c.table === name && c.kind === kind).map((c) => c.definition);
+    return [
+      {
+        table: name,
+        description: table.description,
+        columns: table.columns,
+        primaryKey: of("p")[0] ?? null,
+        foreignKeys: of("f"),
+        unique: of("u"),
+        checks: of("c"),
+        rowsForYourCompany: counts.find((c) => c.table === name)?.n ?? 0,
+      },
+    ];
+  });
 }

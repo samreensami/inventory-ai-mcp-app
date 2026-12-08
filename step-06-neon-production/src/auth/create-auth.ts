@@ -16,8 +16,9 @@ import { listMemberships } from "./memberships";
 // What a token can be used for. The server still checks the user's ROLE on
 // every call: a scope says what the app may ask for, the role says what this
 // person may do (book lesson 18.7).
-// Step 6's sales tools only read, so there is no write scope yet.
-export const SCOPES = ["sales:read", "company:admin"] as const;
+// sales:write lets the app record orders (create_order); a connection that
+// should only look at the data can be granted sales:read alone.
+export const SCOPES = ["sales:read", "sales:write", "company:admin"] as const;
 // Without sales:read a token is useless here, so /mcp refuses it outright.
 export const REQUIRED_SCOPES = ["sales:read"] as const;
 

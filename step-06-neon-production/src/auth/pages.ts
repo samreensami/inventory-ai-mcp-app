@@ -142,6 +142,7 @@ export async function consentPage(auth: Auth, request: Request): Promise<Respons
 
   const described: Record<string, string> = {
     "sales:read": "Read your company's sales data",
+    "sales:write": "Record new sales orders for your company",
     "company:admin": "See your company's members (admins only)",
     offline_access: "Stay connected without signing in again",
   };

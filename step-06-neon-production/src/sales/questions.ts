@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DatabaseUnavailableError, withClient } from "../db/client";
+import type { TenantDb } from "../db/tenant";
 
 // The ten business questions the server can answer. The model picks one by
 // name; it never writes SQL. Each query below was written and reviewed by a
@@ -216,9 +216,13 @@ export interface QuestionAnswer {
   rows: ResultRow[];
 }
 
-/** Runs one named question for ONE company. orgId must come from the verified identity. */
+/**
+ * Runs one named question inside the caller's tenant transaction (see
+ * src/db/tenant.ts). $1 is db.orgId: row-level security already limits the
+ * rows to that company, and the WHERE clause says it again as a second guard.
+ */
 export async function answerQuestion(
-  orgId: string,
+  db: TenantDb,
   question: QuestionName,
   options: QuestionOptions = {},
 ): Promise<QuestionAnswer> {
@@ -226,12 +230,6 @@ export async function answerQuestion(
   const from = options.from ?? null;
   const to = options.to ?? null;
   const limit = options.limit ?? defaultLimit;
-  try {
-    const { rows } = await withClient((client) => client.query<ResultRow>(sql, [orgId, from, to, limit]));
-    return { question, title, from, to, rows };
-  } catch (error) {
-    // The log keeps the real reason for you; the model gets a safe message.
-    console.error(`question ${question} failed:`, error instanceof Error ? error.message : error);
-    throw new DatabaseUnavailableError(error);
-  }
+  const rows = await db.query<ResultRow>(sql, [db.orgId, from, to, limit]);
+  return { question, title, from, to, rows };
 }

@@ -82,11 +82,24 @@ client.on("error", (error) => console.error(`Database connection error: ${error.
 
 try {
   await client.connect();
+  // The seed reads the demo company's rows and writes yours, in one
+  // transaction. Row-level security is forced on every table, so it only
+  // works as a role that bypasses it: the owner role on Neon (a member of
+  // neon_superuser, with BYPASSRLS) or the superuser in local tests. Say so
+  // clearly rather than copy nothing in silence.
+  const [me] = (await client.query("SELECT rolbypassrls OR rolsuper AS bypasses FROM pg_roles WHERE rolname = current_user")).rows;
+  if (!me?.bypasses) {
+    throw new Error("The seed must run as the owner role (DATABASE_URL), not the connector: it copies between two companies.");
+  }
   const existing = await client.query<{ n: string }>("SELECT count(*) AS n FROM orders WHERE org_id = $1", [org]);
   if (Number(existing.rows[0]?.n) > 0) {
     console.log(`Company ${org} already has orders in the database named in ${envFile}; nothing to do.`);
   } else {
     await client.query("BEGIN");
+    // The company it writes, set for this transaction only, the same way
+    // forTenant() does: if this role ever loses BYPASSRLS, the policies'
+    // WITH CHECK still only lets it write rows for this company.
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [org]);
     for (const [label, sql] of COPY_STATEMENTS) {
       const { rowCount } = await client.query(sql, [DEMO_ORG, org]);
       console.log(`  copied ${rowCount ?? 0} ${label}`);

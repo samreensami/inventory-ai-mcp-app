@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { type MigrationFile, runMigrations } from "../scripts/migration-runner";
-import { withClient } from "../src/db/client";
+import { ownerSql, withOwner } from "./owner-db";
 import { createUser } from "./helpers";
 
 // The migrations and the constraints, checked against this run's own real
@@ -9,10 +9,8 @@ import { createUser } from "./helpers";
 
 const migrations = (env as unknown as { TEST_PG_MIGRATIONS: MigrationFile[] }).TEST_PG_MIGRATIONS;
 
-/** Runs SQL as one company would, and returns the rows. */
-async function sql<T extends Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
-  return withClient(async (client) => (await client.query<T>(text, params)).rows);
-}
+/** Runs SQL as the owner, outside row-level security: these tests check the constraints themselves. */
+const sql = ownerSql;
 
 /** The Postgres error message a statement fails with, or null if it succeeds. */
 async function failure(text: string, params: unknown[] = []): Promise<string | null> {
@@ -26,18 +24,18 @@ async function failure(text: string, params: unknown[] = []): Promise<string | n
 
 describe("the migration runner", () => {
   it("applies nothing the second time: every file is already recorded", async () => {
-    const result = await withClient((client) => runMigrations(client, migrations));
+    const result = await withOwner((client) => runMigrations(client, migrations));
     expect(result.applied).toEqual([]);
     expect(result.skipped).toEqual(migrations.map((m) => m.name).sort());
   });
 
   it("refuses to continue when an applied migration was edited", async () => {
     const edited = migrations.map((m, i) => (i === 0 ? { ...m, sql: `${m.sql}\n-- sneaky edit` } : m));
-    await expect(withClient((client) => runMigrations(client, edited))).rejects.toThrow(/changed after it was applied/);
+    await expect(withOwner((client) => runMigrations(client, edited))).rejects.toThrow(/changed after it was applied/);
   });
 
   it("refuses a file name without a number in front", async () => {
-    await expect(withClient((client) => runMigrations(client, [{ name: "add_stuff.sql", sql: "SELECT 1" }]))).rejects.toThrow(
+    await expect(withOwner((client) => runMigrations(client, [{ name: "add_stuff.sql", sql: "SELECT 1" }]))).rejects.toThrow(
       /0001_short_name\.sql/,
     );
   });

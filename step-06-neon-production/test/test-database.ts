@@ -11,11 +11,20 @@ const DEFAULT_ADMIN_URL = "postgres://postgres:postgres@localhost:5432/postgres"
 /** Only these hosts: a test run must never create or drop databases on a real server. */
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+/**
+ * The connector role's password on YOUR LOCAL test Postgres only. A throwaway
+ * test value, like the postgres/postgres above; the real passwords are made
+ * per Neon branch by scripts/connector-password.ts and never committed.
+ */
+export const TEST_CONNECTOR_PASSWORD = "local-test-connector-only";
+
 export interface TestDatabase {
   /** Connects to the server's own `postgres` database, to create and drop the test one. */
   adminUrl: string;
-  /** The run's own database. */
+  /** The run's own database, as the superuser: migrations, fixtures, and the query check. */
   url: string;
+  /** The run's own database, as stockroom_connector: what the Worker connects as. */
+  connectorUrl: string;
   name: string;
 }
 
@@ -36,5 +45,8 @@ export function testDatabase(): TestDatabase {
 
   const url = new URL(adminUrl);
   url.pathname = `/${name}`;
-  return { adminUrl, url: url.toString(), name };
+  const connector = new URL(url);
+  connector.username = "stockroom_connector";
+  connector.password = TEST_CONNECTOR_PASSWORD;
+  return { adminUrl, url: url.toString(), connectorUrl: connector.toString(), name };
 }

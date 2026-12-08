@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { requireIdentity } from "../auth/identity";
+import { forTenant } from "../db/tenant";
 import { QUESTIONS, QUESTION_NAMES, answerQuestion, resultRowSchema } from "../sales/questions";
 import { NO_DATA_HINT, databaseError, toolError } from "./errors";
 
@@ -57,14 +58,14 @@ export function registerAnswerBusinessQuestion(server: McpServer): void {
       },
     },
     async ({ question, from, to, limit }, ctx) => {
-      const { orgId } = requireIdentity(ctx);
+      const identity = requireIdentity(ctx);
       if (from && to && from > to) {
         return toolError(`"from" (${from}) is after "to" (${to}). Swap them and call again.`);
       }
 
       let answer;
       try {
-        answer = await answerQuestion(orgId, question, { from, to, limit });
+        answer = await forTenant(identity, (db) => answerQuestion(db, question, { from, to, limit }));
       } catch {
         return databaseError("answer that question");
       }

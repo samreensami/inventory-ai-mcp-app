@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { requireIdentity } from "../auth/identity";
+import { forTenant } from "../db/tenant";
 import { COMPARISONS, COMPARISON_NAMES, compareDesigns } from "../sales/compare";
 import { resultRowSchema } from "../sales/questions";
 import { NO_DATA_HINT, databaseError } from "./errors";
@@ -41,10 +42,10 @@ export function registerCompareDesigns(server: McpServer): void {
       },
     },
     async ({ comparison }, ctx) => {
-      const { orgId } = requireIdentity(ctx);
+      const identity = requireIdentity(ctx);
       let result;
       try {
-        result = await compareDesigns(orgId, comparison);
+        result = await forTenant(identity, (db) => compareDesigns(db, comparison));
       } catch {
         return databaseError("compare the two designs");
       }

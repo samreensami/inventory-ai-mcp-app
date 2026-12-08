@@ -7,11 +7,24 @@
   // only up to 2026-12-04, and a later one stops the tests from starting. No nodejs_compat flag:
   // Node.js compatibility is on by default for compatibility dates from 2026-08-04.
   "compatibility_date": "2026-12-04",
-  // Business data (the sales) lives in Neon Postgres. The Worker reads its
-  // connection string from the DATABASE_URL secret: `wrangler secret put
-  // DATABASE_URL` for the deployed Worker (the step-06 branch), .dev.vars for
-  // `wrangler dev` (your dev branch). Never put it here: this file is committed.
-  // Later in step 6 a Hyperdrive binding replaces it.
+  // Business data (the sales) lives in Neon Postgres, reached through
+  // Hyperdrive, which pools connections close to the database. The config
+  // points at the step-06 (production) branch as stockroom_connector, the
+  // least-privilege role, over Neon's DIRECT host (Hyperdrive does the
+  // pooling), with query caching OFF: a cache keyed on query text can't see
+  // the company set in the transaction. It holds the password, so it is
+  // created by scripts/create-hyperdrive.ts and only its ID lives here.
+  //
+  // Locally, `wrangler dev` and the tests skip Hyperdrive and connect
+  // directly to the string in CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
+  // (your dev branch, as the connector; see .dev.vars.example). Never put a
+  // connection string here: this file is committed.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "8ac23fa1a1c94adca64bae38ea77fe5a"
+    }
+  ],
 
   // Better Auth's database: users, sessions, companies, members and OAuth clients.
   // Auth data only; business data never goes in D1. Its own database per step,

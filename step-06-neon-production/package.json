@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "node scripts/dev.ts",
     "typecheck": "wrangler types && tsc",
     "test": "vitest run",
     "deploy": "wrangler deploy",
@@ -12,7 +12,9 @@
     "auth:migrate:local": "wrangler d1 migrations apply learn-mcp-step-06-auth --local",
     "auth:migrate:remote": "wrangler d1 migrations apply learn-mcp-step-06-auth --remote",
     "db:migrate": "node scripts/migrate.ts",
-    "db:seed": "node scripts/seed-my-company.ts"
+    "db:seed": "node scripts/seed-my-company.ts",
+    "db:connector-password": "node scripts/connector-password.ts",
+    "hyperdrive:create": "node scripts/create-hyperdrive.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",

@@ -1,8 +1,11 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
 import { registerCompareDesigns } from "./tools/compare-designs";
+import { registerCreateOrder } from "./tools/create-order";
 import { registerDescribeSchema } from "./tools/describe-schema";
+import { registerGetSalesSummary } from "./tools/get-sales-summary";
 import { registerListCompanyMembers } from "./tools/list-company-members";
+import { registerListOrders } from "./tools/list-orders";
 
 // Every list and read result here depends on who is asking, so none of it may
 // sit in a shared cache where one company's answer could reach another.
@@ -22,7 +25,7 @@ export function createServer(): McpServer {
   const server = new McpServer(
     {
       name: "learn-mcp-step-06",
-      version: "0.5.0",
+      version: "0.6.0",
     },
     {
       cacheHints: {
@@ -31,11 +34,15 @@ export function createServer(): McpServer {
     },
   );
 
-  // Tools: the model decides when to call them. All three sales tools only
-  // read, with fixed SQL, scoped to the caller's company.
+  // Tools: the model decides when to call them. Every sales tool runs fixed
+  // SQL inside forTenant() (src/db/tenant.ts): one transaction, one company,
+  // under row-level security. create_order is the only one that writes.
   registerDescribeSchema(server);
   registerAnswerBusinessQuestion(server);
   registerCompareDesigns(server);
+  registerListOrders(server);
+  registerGetSalesSummary(server);
+  registerCreateOrder(server);
   registerListCompanyMembers(server);
 
   return server;

@@ -7,7 +7,7 @@
 import pg from "pg";
 import { readMigrationFiles } from "../scripts/load-env.ts";
 import { runMigrations } from "../scripts/migration-runner.ts";
-import { testDatabase } from "./test-database.ts";
+import { TEST_CONNECTOR_PASSWORD, testDatabase } from "./test-database.ts";
 
 async function withAdmin<T>(adminUrl: string, work: (client: pg.Client) => Promise<T>): Promise<T> {
   const client = new pg.Client({ connectionString: adminUrl });
@@ -38,6 +38,9 @@ export default async function setup(): Promise<() => Promise<void>> {
   await client.connect();
   try {
     await runMigrations(client, readMigrationFiles());
+    // 0005 creates the connector role without a password; give it the
+    // throwaway local one so the Worker under test can log in as it.
+    await client.query(`ALTER ROLE stockroom_connector WITH PASSWORD '${TEST_CONNECTOR_PASSWORD}'`);
   } finally {
     await client.end().catch(() => {});
   }

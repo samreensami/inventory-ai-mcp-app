@@ -1,4 +1,4 @@
-import { DatabaseUnavailableError, withClient } from "../db/client";
+import type { TenantDb } from "../db/tenant";
 import type { ResultRow } from "./questions";
 
 // compare_designs: asks the same question of the old flat spreadsheet
@@ -109,16 +109,9 @@ export interface ComparisonResult {
   differences: string[];
 }
 
-export async function compareDesigns(orgId: string, comparison: ComparisonName): Promise<ComparisonResult> {
+export async function compareDesigns(db: TenantDb, comparison: ComparisonName): Promise<ComparisonResult> {
   const { title, flatSql, normalizedSql, differences, anomaly } = COMPARISONS[comparison];
-  try {
-    const [flat, normalized] = await withClient(async (client) => [
-      (await client.query<ResultRow>(flatSql, [orgId])).rows,
-      (await client.query<ResultRow>(normalizedSql, [orgId])).rows,
-    ]);
-    return { comparison, title, anomaly, flat, normalized, differences: differences(flat, normalized) };
-  } catch (error) {
-    console.error(`compare_designs ${comparison} failed:`, error instanceof Error ? error.message : error);
-    throw new DatabaseUnavailableError(error);
-  }
+  const flat = await db.query<ResultRow>(flatSql, [db.orgId]);
+  const normalized = await db.query<ResultRow>(normalizedSql, [db.orgId]);
+  return { comparison, title, anomaly, flat, normalized, differences: differences(flat, normalized) };
 }

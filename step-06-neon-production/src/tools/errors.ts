@@ -1,3 +1,5 @@
+import { RecoverableError } from "../db/tenant";
+
 // Tool errors the model can act on. We return them as results with
 // isError: true instead of throwing, because a thrown error reaches the model
 // as an opaque failure with no hint about what to do next.
@@ -12,12 +14,21 @@ export function toolError(text: string): ToolError {
 }
 
 /**
- * The sales database (Neon) failed. The message names no internals: no SQL,
- * no connection string, no stack. Every step 6 tool only reads, so retrying
- * is always safe.
+ * The sales database (Neon) failed during a read. The message names no
+ * internals: no SQL, no connection string, no stack. A read changes nothing,
+ * so retrying is always safe.
  */
 export function databaseError(action: string): ToolError {
   return toolError(`Could not ${action} because the sales database did not respond. ${RETRY_READ}`);
+}
+
+/**
+ * Turns an error from forTenant() into a tool result: a RecoverableError's
+ * own message (written for the model), or the safe "did not respond" one.
+ */
+export function readFailure(error: unknown, action: string): ToolError {
+  if (error instanceof RecoverableError) return toolError(error.message);
+  return databaseError(action);
 }
 
 /** The token was granted without a scope this tool needs (book lesson 18.7). */

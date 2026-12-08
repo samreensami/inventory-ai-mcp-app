@@ -220,13 +220,28 @@ describe("tenant isolation: one company never sees another's sales", () => {
 });
 
 describe("tools/list", () => {
-  it("offers the three sales tools, all marked read-only", async () => {
+  it("offers the sales tools, with create_order the only one that writes", async () => {
     const response = await postMcp(ownerToken, "tools/list");
-    const body = (await response.json()) as { result: { tools: { name: string; annotations?: { readOnlyHint?: boolean } }[] } };
+    const body = (await response.json()) as {
+      result: { tools: { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean } }[] };
+    };
     const tools = body.result.tools;
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ["answer_business_question", "compare_designs", "describe_schema", "list_company_members"].sort(),
+      [
+        "answer_business_question",
+        "compare_designs",
+        "create_order",
+        "describe_schema",
+        "get_sales_summary",
+        "list_company_members",
+        "list_orders",
+      ].sort(),
     );
-    expect(tools.every((t) => t.annotations?.readOnlyHint === true)).toBe(true);
+    for (const tool of tools) {
+      const writes = tool.name === "create_order";
+      expect(tool.annotations?.readOnlyHint, tool.name).toBe(!writes);
+      expect(tool.annotations?.destructiveHint, tool.name).toBe(false);
+    }
+    expect(tools.find((t) => t.name === "create_order")?.annotations?.idempotentHint).toBe(false);
   });
 });
