@@ -1,0 +1,70 @@
+import { env } from "cloudflare:workers";
+import { getAuth } from "../src/auth/auth";
+import { SCOPES } from "../src/auth/create-auth";
+import { listMemberships } from "../src/auth/memberships";
+
+// Test helpers that go through the REAL auth stack: users are created with
+// Better Auth (so the personal-company hook runs), and access tokens are
+// signed with the server's own JWT keys, so /mcp verifies them exactly as it
+// verifies a token Claude or ChatGPT got through the OAuth flow.
+
+export const BASE_URL = "http://localhost:8787";
+export const MCP_URL = `${BASE_URL}/mcp`;
+
+export interface TestUser {
+  userId: string;
+  email: string;
+  /** The personal company created on sign-up. */
+  orgId: string;
+}
+
+let counter = 0;
+
+export async function createUser(name = "Test user"): Promise<TestUser> {
+  const email = `user${Date.now()}-${counter++}@example.com`;
+  const { user } = await getAuth().api.signUpEmail({
+    body: { name, email, password: "correct-horse-battery" },
+  });
+  const memberships = await listMemberships(env.AUTH_DB, user.id);
+  if (memberships.length !== 1) throw new Error("expected exactly one personal company after sign-up");
+  return { userId: user.id, email, orgId: memberships[0]!.orgId };
+}
+
+/** Adds an existing user to another company with a role, as an admin would. */
+export async function addMember(user: TestUser, orgId: string, role: "admin" | "member"): Promise<void> {
+  await getAuth().api.addMember({ body: { userId: user.userId, organizationId: orgId, role } });
+}
+
+export async function removeMember(user: TestUser, orgId: string): Promise<void> {
+  await env.AUTH_DB.prepare('DELETE FROM "member" WHERE "userId" = ? AND "organizationId" = ?')
+    .bind(user.userId, orgId)
+    .run();
+}
+
+interface TokenOptions {
+  orgId?: string;
+  scopes?: readonly string[];
+  audience?: string;
+}
+
+/** An access token for `user`, in the shape the OAuth flow issues. */
+export async function tokenFor(user: TestUser, options: TokenOptions = {}): Promise<string> {
+  const auth = getAuth();
+  const { baseURL } = await auth.$context;
+  const now = Math.floor(Date.now() / 1000);
+  const { token } = await auth.api.signJWT({
+    body: {
+      payload: {
+        iss: baseURL,
+        sub: user.userId,
+        aud: options.audience ?? MCP_URL,
+        azp: "https://client.example/oauth/client.json",
+        scope: (options.scopes ?? SCOPES).join(" "),
+        org_id: options.orgId ?? user.orgId,
+        iat: now,
+        exp: now + 300,
+      },
+    },
+  });
+  return token;
+}

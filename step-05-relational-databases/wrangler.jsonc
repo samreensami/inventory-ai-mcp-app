@@ -1,0 +1,42 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live while they are graded.
+  "name": "learn-mcp-step-05",
+  "main": "src/index.ts",
+  // Kept at 2026-12-04 (as in steps 3 and 4): the pinned Wrangler 4.169.1 supports dates
+  // only up to 2026-12-04, and a later one stops the tests from starting. No nodejs_compat flag:
+  // Node.js compatibility is on by default for compatibility dates from 2026-08-04.
+  "compatibility_date": "2026-12-04",
+  // The notes still live in Workers KV until instruction 2 replaces them with sales
+  // data on Neon and removes this binding. No "id" on purpose: step 5 gets no KV
+  // namespace of its own, and pointing at step 4's would let this step write into
+  // notes that are still being graded. Local dev and tests use Miniflare's local KV,
+  // so they work without one. Don't deploy until the NOTES binding is gone.
+  "kv_namespaces": [
+    {
+      "binding": "NOTES"
+    }
+  ],
+  // Better Auth's database: users, sessions, companies, members and OAuth clients.
+  // Auth data only; business data never goes in D1. Its own database per step,
+  // so step 5's migrations can never touch another step.
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-05-auth",
+      "database_id": "dbdf4dd9-32e7-4b39-8482-3c494cf16889",
+      // Better Auth's schema, copied from step 4 and applied to this database.
+      "migrations_dir": "migrations"
+    }
+  ],
+  // The public URL of the deployed Worker: Better Auth's base URL, the OAuth
+  // issuer, and (with /mcp) the audience every access token must carry.
+  // .dev.vars overrides it with http://localhost:8787 for `wrangler dev`.
+  // BETTER_AUTH_SECRET is a secret, set with `wrangler secret put`, never here.
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-05.techbitz-ai-solutions.workers.dev"
+  },
+  "observability": {
+    "enabled": true
+  }
+}
