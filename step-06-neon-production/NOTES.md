@@ -1,4 +1,4 @@
-**Live `/mcp` URL:** https://learn-mcp-step-06.techbitz-ai-solutions.workers.dev/mcp (not deployed yet)
+**Live `/mcp` URL:** https://learn-mcp-step-06.techbitz-ai-solutions.workers.dev/mcp
 
 # Step 06 notes: production data tools on Neon
 
@@ -101,6 +101,10 @@ Bug 3 is why the query check exists: row-level security hides a missing filter, 
   - Any error rolls the whole order back. `test/orders.test.ts` throws after the order header is inserted and checks that nothing was saved.
   - Five orders created at the same time get five different numbers.
 
+## How clients answered
+
+Claude and free ChatGPT both paged through orders with the cursor, and each created an order: SO-1141 for Karachi Foods from Claude, and SO-1142 for Lahore Mart from ChatGPT, numbered by the server. ChatGPT's list showed the order Claude created, because both signed in to the same account. Screenshots: `claude.png` and `chatgpt.png`.
+
 ## Commands
 
 ```powershell
@@ -124,3 +128,11 @@ npm run hyperdrive:create -- --update 8ac23fa1a1c94adca64bae38ea77fe5a
 - Run the last one after any new production password, so Hyperdrive uses it.
 
 `worker-configuration.d.ts` lists the names from `.dev.vars` (`DATABASE_URL`, `CONNECTOR_DATABASE_URL` and so on) because `wrangler types` reads that file. It holds names only, never values. The deployed Worker has none of them: only `HYPERDRIVE`, `AUTH_DB`, `BETTER_AUTH_URL` and the `BETTER_AUTH_SECRET` secret.
+
+## Reflection
+
+Learned: Row-level security lets the database itself keep each company's rows apart, even if a query has a bug, and Hyperdrive pools connections so many short requests don't exhaust Neon.
+
+Hard: Keeping the connection strings apart (pooled for dev, direct for Hyperdrive) was confusing at first. Labelling each one by its branch name made it clear.
+
+Next on my own: Learn how to write RLS policies myself and test them with a data matrix.
