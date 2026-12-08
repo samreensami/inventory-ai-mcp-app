@@ -68,9 +68,9 @@ function page(title: string, body: string, script: string): Response {
 
 export function signInPage(): Response {
   return page(
-    "Sign in to Stockroom notes",
-    `<h1>Sign in to Stockroom notes</h1>
-<p class="muted">An AI app wants to connect to your notes. Sign in, or create an account.</p>
+    "Sign in to Stockroom",
+    `<h1>Sign in to Stockroom</h1>
+<p class="muted">An AI app wants to connect to your company's sales data. Sign in, or create an account.</p>
 <form id="form">
   <label for="name">Name <span class="muted">(only to create an account)</span></label>
   <input id="name" autocomplete="name" maxlength="100">
@@ -141,8 +141,7 @@ export async function consentPage(auth: Auth, request: Request): Promise<Respons
   const company = companies.length === 1 ? companies[0] : companies.find((c) => c.id === activeId);
 
   const described: Record<string, string> = {
-    "notes:read": "Read your account notes",
-    "notes:write": "Save and delete your account notes",
+    "sales:read": "Read your company's sales data",
     "company:admin": "See your company's members (admins only)",
     offline_access: "Stay connected without signing in again",
   };
@@ -151,7 +150,7 @@ export async function consentPage(auth: Auth, request: Request): Promise<Respons
   return page(
     "Allow access?",
     `<h1>Allow access?</h1>
-<p><code>${esc(clientId)}</code> wants to use Stockroom notes as <strong>${esc(session.user.email)}</strong>
+<p><code>${esc(clientId)}</code> wants to use Stockroom as <strong>${esc(session.user.email)}</strong>
 ${company ? `for <strong>${esc(company.name)}</strong>` : ""}.</p>
 <p>It is asking to:</p><ul>${list || "<li>Use the server</li>"}</ul>
 <button id="allow">Allow</button> <button id="deny">Deny</button>`,

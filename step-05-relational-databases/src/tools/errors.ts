@@ -12,12 +12,12 @@ export function toolError(text: string): ToolError {
 }
 
 /**
- * KV failed. The message names no internals, and the next step depends on the
- * tool: a read can simply be retried, but a write may have half finished, so
- * the model should check with list_notes before trying again.
+ * The sales database (Neon) failed. The message names no internals: no SQL,
+ * no connection string, no stack. Every step 5 tool only reads, so retrying
+ * is always safe.
  */
-export function storageError(action: string, nextStep: string): ToolError {
-  return toolError(`Could not ${action} because the notes store did not respond. ${nextStep}`);
+export function databaseError(action: string): ToolError {
+  return toolError(`Could not ${action} because the sales database did not respond. ${RETRY_READ}`);
 }
 
 /** The token was granted without a scope this tool needs (book lesson 18.7). */
@@ -34,5 +34,8 @@ export function forbidden(text: string): ToolError {
 }
 
 export const RETRY_READ = "Try the same call again in a moment.";
-export const CHECK_BEFORE_RETRY =
-  "It may or may not have finished, so call list_notes to check before trying again.";
+
+/** Said when the caller's company has no sales rows yet, so the model doesn't report "zero" as a fact. */
+export const NO_DATA_HINT =
+  "The user's company has no sales data loaded yet, so there is nothing to report. " +
+  "Tell the user, and suggest a company admin loads the sample data (the step's db:seed script).";

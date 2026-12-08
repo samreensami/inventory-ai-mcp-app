@@ -79,7 +79,7 @@ describe("token validation", () => {
   it("refuses claims with no exp, which would otherwise never expire", () => {
     // Better Auth's signJWT always adds an exp, so we test the claims check
     // that index.ts applies after verification directly.
-    const claims = { sub: "u1", azp: "https://client.example/c.json", org_id: "o1", scope: "notes:read" };
+    const claims = { sub: "u1", azp: "https://client.example/c.json", org_id: "o1", scope: "sales:read" };
     expect(claimsSchema.safeParse(claims).success).toBe(false);
     expect(claimsSchema.safeParse({ ...claims, exp: Math.floor(Date.now() / 1000) + 60 }).success).toBe(true);
   });
@@ -130,7 +130,7 @@ describe("redirect URIs", () => {
       response_type: "code",
       client_id: clientId,
       redirect_uri: redirectUri,
-      scope: "notes:read",
+      scope: "sales:read",
       state: "xyz",
       code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
       code_challenge_method: "S256",
@@ -254,7 +254,7 @@ describe("CIMD metadata fetcher: no redirects, but 304 passes", () => {
       response_type: "code",
       client_id: clientId,
       redirect_uri: "https://cimd-client.example/callback",
-      scope: "notes:read",
+      scope: "sales:read",
       state: "xyz",
       code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
       code_challenge_method: "S256",

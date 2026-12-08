@@ -16,9 +16,10 @@ import { listMemberships } from "./memberships";
 // What a token can be used for. The server still checks the user's ROLE on
 // every call: a scope says what the app may ask for, the role says what this
 // person may do (book lesson 18.7).
-export const SCOPES = ["notes:read", "notes:write", "company:admin"] as const;
-// Without notes:read a token is useless here, so /mcp refuses it outright.
-export const REQUIRED_SCOPES = ["notes:read"] as const;
+// Step 5's sales tools only read, so there is no write scope yet.
+export const SCOPES = ["sales:read", "company:admin"] as const;
+// Without sales:read a token is useless here, so /mcp refuses it outright.
+export const REQUIRED_SCOPES = ["sales:read"] as const;
 
 export const MCP_PATH = "/mcp";
 

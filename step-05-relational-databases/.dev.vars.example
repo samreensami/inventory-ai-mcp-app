@@ -8,3 +8,9 @@ BETTER_AUTH_URL="http://localhost:8787"
 #   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 # Set the production one with: npx wrangler secret put BETTER_AUTH_SECRET
 BETTER_AUTH_SECRET="replace-me"
+
+# Your Neon DEV branch's connection string (Neon console: your branch, Connect).
+# `wrangler dev` and `npm run db:migrate` use it. Keep sslmode=verify-full:
+# it checks Neon's certificate. The deployed Worker gets the step-05 branch's
+# string with: npx wrangler secret put DATABASE_URL
+DATABASE_URL="postgresql://replace-me:replace-me@your-branch-pooler.region.aws.neon.tech/neondb?sslmode=verify-full"

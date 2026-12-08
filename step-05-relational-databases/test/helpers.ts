@@ -1,4 +1,5 @@
-import { env } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
+import { expect } from "vitest";
 import { getAuth } from "../src/auth/auth";
 import { SCOPES } from "../src/auth/create-auth";
 import { listMemberships } from "../src/auth/memberships";
@@ -67,4 +68,66 @@ export async function tokenFor(user: TestUser, options: TokenOptions = {}): Prom
     },
   });
   return token;
+}
+
+// ---------------------------------------------------------------------------
+// Calling /mcp the way Claude and ChatGPT do.
+
+const PROTOCOL_VERSION = "2026-07-28";
+
+export interface ToolBody {
+  result?: {
+    isError?: boolean;
+    content?: { type: string; text: string }[];
+    structuredContent?: Record<string, unknown>;
+    tools?: { name: string; annotations?: Record<string, unknown> }[];
+  };
+  error?: { code: number; message: string };
+}
+
+/** POSTs one JSON-RPC request to /mcp, with an optional bearer token. */
+export async function postMcp(
+  token: string | undefined,
+  method: string,
+  params: Record<string, unknown> = {},
+  name?: string,
+): Promise<Response> {
+  return exports.default.fetch(
+    new Request(MCP_URL, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": PROTOCOL_VERSION,
+        "mcp-method": method,
+        ...(name !== undefined && { "mcp-name": name }),
+        host: "localhost:8787",
+        ...(token !== undefined && { authorization: `Bearer ${token}` }),
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method,
+        params: {
+          ...params,
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      }),
+    }),
+  );
+}
+
+/** POSTs one tools/call to /mcp. */
+export function postTool(token: string | undefined, name: string, args: Record<string, unknown> = {}): Promise<Response> {
+  return postMcp(token, "tools/call", { name, arguments: args }, name);
+}
+
+/** Calls a tool and expects an HTTP 200 (the tool itself may still report an error). */
+export async function callTool(token: string, name: string, args: Record<string, unknown> = {}): Promise<ToolBody> {
+  const response = await postTool(token, name, args);
+  expect(response.status).toBe(200);
+  return (await response.json()) as ToolBody;
 }

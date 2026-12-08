@@ -1,11 +1,16 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
+import { readMigrationFiles } from "./scripts/load-env.ts";
+import { testDatabase } from "./test/test-database.ts";
 
 // Runs the tests inside the real Workers runtime (workerd, via Miniflare),
 // using the same wrangler.jsonc as `wrangler dev` and `wrangler deploy`.
 export default defineConfig(async () => {
   // Better Auth's D1 schema, applied to the tests' own empty D1 in test/setup.ts.
   const migrations = await readD1Migrations("./migrations");
+  // The Postgres database this run owns: test/global-setup.ts creates it,
+  // migrates it and drops it at the end. Never your Neon branches.
+  const { url } = testDatabase();
 
   return {
     plugins: [
@@ -17,10 +22,18 @@ export default defineConfig(async () => {
             BETTER_AUTH_URL: "http://localhost:8787",
             BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-000",
             TEST_MIGRATIONS: migrations,
+            // Overrides the DATABASE_URL in .dev.vars, so a test can't touch your dev branch.
+            DATABASE_URL: url,
+            // The Postgres migration files, for the runner's own tests.
+            // (Copied into plain objects, the JSON shape a binding must have.)
+            TEST_PG_MIGRATIONS: readMigrationFiles().map((m): Record<string, string> => ({ name: m.name, sql: m.sql })),
           },
         },
       }),
     ],
-    test: { setupFiles: ["./test/setup.ts"] },
+    test: {
+      globalSetup: ["./test/global-setup.ts"],
+      setupFiles: ["./test/setup.ts"],
+    },
   };
 });
