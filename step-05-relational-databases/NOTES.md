@@ -1,6 +1,8 @@
+**Live `/mcp` URL:** https://learn-mcp-step-05.techbitz-ai-solutions.workers.dev/mcp
+
 # Step 05 notes: relational databases on Neon
 
-**Live `/mcp` URL:** _not deployed yet (instruction 7)_
+Deployed from the `step-05` Neon branch, with all four migrations applied. The dev branch `step-05-dev` stays for experiments.
 
 ## What changed from step 4
 
@@ -289,3 +291,19 @@ Every query is fixed text written in `src/sales/`. Values arrive only as paramet
   - Each run creates its own database `learn_mcp_test_<time>_<random>`, applies every migration, runs the tests and drops the database.
   - The tests refuse any database host other than localhost.
   - The expected answers come from a small fixture whose numbers are worked out by hand in `test/sales-fixture.ts`.
+
+## How clients answered
+
+- `claude.png`: Claude listed November 2026's best customers.
+- `claude_schema.png`: Claude explained the schema: the five tables and how their keys connect them.
+- `chatgpt.png`: free ChatGPT explained the schema and listed November 2026's best customers.
+
+Both clients' answers matched the expected values.
+
+## Reflection
+
+Learned: A messy spreadsheet repeats facts and causes update, insert and delete anomalies; normalizing to 3NF stores each fact once, and tools should run fixed SQL, never SQL written by the model.
+
+Hard: Telling 2NF and 3NF apart was confusing at first. Seeing the anomaly queries on the flat table and where each column moved made it clear.
+
+Next on my own: Practise writing my own SQL joins, and learn Hyperdrive and row-level security in step 6.
