@@ -4,8 +4,10 @@
 - **Instruction 3:** the tenant context.
 - **Instruction 4:** the tenants table, the router and Northwind's own database.
 - **Instruction 5:** company settings, members, invitations and `list_my_companies`.
+- **Instruction 6** (optional SSO): skipped.
+- **Instruction 7:** the cross-tenant suite; results in section 12.
 
-Nothing is deployed yet. The test results section is filled in at instruction 7.
+Nothing is deployed yet.
 **Date:** 2026-12-09
 **Decision owner:** me (Stockroom's FDE), with Claude as the drafting assistant.
 
@@ -359,7 +361,35 @@ The existing `test/tenant-isolation.test.ts` (12 cases) keeps running unchanged.
 
 ### Results
 
-_To be filled in at instruction 7: the date, the `npm test` summary (files and tests passed), and any attempt that needed a fix and what the fix was._
+**Run on 2026-12-10, locally** (Vitest in the Workers runtime, two local Postgres databases standing in for the shared project and Northwind's): `npm test` gave **14 files, 313 tests, all passed**, and `npm run typecheck` was clean. Nothing has been run against the deployed server yet; that is instruction 8.
+
+**The suite is `test/tenancy/cross-tenant.test.ts` (44 tests), plus the files it builds on.** Companies: **A** Amber (shared tier), **B** Birch (enterprise tier, in the dedicated database), **C** Cobalt (shared tier). Each company's data uses names no other test file uses, and every leak check also has a control proving the company's **own** data comes back.
+
+| # | Attack | Result | Where |
+| --- | --- | --- | --- |
+| 1 | Every tool, as A, B and C, aimed at another company's customer and product names, emails and members (5 pairs, about 25 calls each) | **Refused or nothing found.** A foreign name gets word for word the same "not found" as a made-up one. | `cross-tenant`, plus `router` and `tenant-isolation` |
+| 1 | Guessed order IDs. The only input that carries one is `list_orders`' cursor, so the test **forges a cursor from C's real order ID** | **Only A's own orders come back.** The cursor is a position, not a key. | `cross-tenant` |
+| 1 | Resource and prompt URIs (`resources/list`, `templates/list`, `prompts/list`, `resources/read` of a guessed `note://org:<C>/...`, `prompts/get` with an `org_id`) | **No content.** None are registered, so every one is refused or empty. | `cross-tenant` |
+| 2 | `org_id`, `orgId`, `company`, `user_id` as extra arguments | **Refused by the strict schema.** Every tool is checked, and so is every schema. | `context`, `cross-tenant` |
+| 3 | Every sales query run through the real router as A, with **each `org_id = $1` rewritten to TRUE** (the test also checks that a filter really was removed) | **Row-level security alone returns only A's rows**, and A still sees its own. | `cross-tenant` (the reverse, with RLS off and filters on, is in `query-check`) |
+| 4 | B's settings cached in KV; A reads its settings; key parts with `:` or empty | **A never sees B's value. No tool takes a key, and `tenantKey` throws.** | `cross-tenant`, `names`, `company` |
+| 5 | Make B the signed-in user's active company (`/api/auth/organization/set-active`); the consent step with a session that names B; a token naming B | **Better Auth refuses the switch. `companyForConsent` throws** (it is now a function of its own, so it can be tested). **A token naming B gets 401.** | `cross-tenant`, `auth`, `context` |
+| 6 | A removed member's still-valid token | **401 `invalid_token` on the next call** | `cross-tenant`, `context`, `company` |
+| 7 | A demoted admin calls `update_company_settings`, `invite_member`, `remove_member` | **403-style tool error on the next call** | `cross-tenant`, `context` |
+| 8 | Delete a company's `tenants` row | **503.** It never falls back to the shared database. | `cross-tenant`, `router` |
+| 9 | A binding not on `env`; a binding of the wrong shape | **503; the table's CHECK refuses the wrong shape** | `cross-tenant`, `router` |
+| 10 | B lists and creates orders | **B's rows only in its own database**: the shared database holds none of B's, and B's holds none of A's or C's | `cross-tenant`, `router` |
+| 11 | C does everything A does | **Only C's data.** Pool-to-pool isolation holds. | `cross-tenant`, `tenant-isolation` |
+| 12 | An envelope re-checked after removal, demotion, losing placement; one naming a company the user never joined; malformed ones | **Refused with a recorded reason** (`membership revoked`, `role no longer allowed`, `company not set up`, `malformed envelope`) | `cross-tenant` (`src/tenant/envelope.ts`) |
+
+**Fixes needed:** none in the server; no attack reached another company's data. Two changes were made so the tests could prove more:
+- **`companyForConsent`** was pulled out of the OAuth config in `src/auth/create-auth.ts`, so the "never issue a token for someone else's company" rule can be tested directly. Its behaviour is unchanged.
+- **`recheckEnvelope`** (`src/tenant/envelope.ts`) is new. It is the helper that background work in steps 12 to 15 calls before each consequential action.
+
+**What the suite does not cover.**
+- **The full browser OAuth round trip.** Sign-in, then picking a company, then consent, then the token, is not driven end to end. Its two guards are tested separately (`companyForConsent`, and the `/mcp` membership check), and instruction 8 tests the whole flow on the deployed server.
+- **Echoed input is ignored.** Error messages quote back what the caller typed, so the leak check takes the caller's own input out of the response before looking. A same-answer comparison covers that gap.
+- **The dedicated database is a local stand-in.** The suite uses a second local Postgres database, not Northwind's Neon project.
 
 ---
 

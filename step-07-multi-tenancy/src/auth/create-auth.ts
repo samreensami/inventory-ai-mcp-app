@@ -151,14 +151,8 @@ export function createAuth({ db, baseURL, secret, onCompanyCreated }: AuthConfig
             const chosen = activeOrganizationId(session);
             return !(isContinuation && memberships.some((m) => m.orgId === chosen));
           },
-          consentReferenceId: async ({ user, session }) => {
-            const memberships = await listMemberships(db, user.id);
-            if (memberships.length === 1) return memberships[0]!.orgId;
-            const chosen = activeOrganizationId(session);
-            if (chosen && memberships.some((m) => m.orgId === chosen)) return chosen;
-            // Fail closed: a token must never be issued without a company.
-            throw new APIError("FORBIDDEN", { message: "Choose a company before connecting." });
-          },
+          consentReferenceId: async ({ user, session }) =>
+            companyForConsent(await listMemberships(db, user.id), activeOrganizationId(session)),
         },
 
         // The chosen company goes into the access token. /mcp still re-checks
@@ -180,6 +174,18 @@ export function createAuth({ db, baseURL, secret, onCompanyCreated }: AuthConfig
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+/**
+ * The company a new token will speak for: the user's only company, or the one
+ * they picked on /select-company IF they are still a member of it. Anything
+ * else (no pick, or a pick of a company that isn't theirs) is refused: a token
+ * is never issued without a company, or for someone else's.
+ */
+export function companyForConsent(memberships: readonly { orgId: string }[], chosen: string | undefined): string {
+  if (memberships.length === 1) return memberships[0]!.orgId;
+  if (chosen && memberships.some((m) => m.orgId === chosen)) return chosen;
+  throw new APIError("FORBIDDEN", { message: "Choose a company before connecting." });
+}
 
 function activeOrganizationId(session: Record<string, unknown>): string | undefined {
   const value = session.activeOrganizationId;
