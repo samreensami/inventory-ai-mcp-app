@@ -22,10 +22,8 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      // PLACEHOLDER until you run `npm run hyperdrive:create` for the step-07
-      // branch: put the ID it prints here. Never step 6's ID: that config points
-      // at the step-06 branch, which must stay as it is while step 6 is graded.
-      "id": "00000000000000000000000000000000"
+      // learn-mcp-step-07-db, for the step-07 branch (step 6 keeps its own config).
+      "id": "680ecde3fd044ff49cfc8b63e2c495d4"
     }
   ],
 
