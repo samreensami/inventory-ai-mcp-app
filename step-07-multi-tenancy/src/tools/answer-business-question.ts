@@ -1,13 +1,13 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { requireIdentity } from "../auth/identity";
+import { requireTenant } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { QUESTIONS, QUESTION_NAMES, answerQuestion, resultRowSchema } from "../sales/questions";
 import { NO_DATA_HINT, databaseError, toolError } from "./errors";
 
 // The model chooses a question by NAME from a fixed list. There is no field
 // that takes SQL, table names or a company, so there is nothing to inject.
-const inputSchema = z.object({
+const inputSchema = z.strictObject({
   question: z
     .enum(QUESTION_NAMES)
     .describe(QUESTION_NAMES.map((name) => `${name}: ${QUESTIONS[name].summary}`).join("; ")),
@@ -58,14 +58,14 @@ export function registerAnswerBusinessQuestion(server: McpServer): void {
       },
     },
     async ({ question, from, to, limit }, ctx) => {
-      const identity = requireIdentity(ctx);
+      const tenant = requireTenant(ctx);
       if (from && to && from > to) {
         return toolError(`"from" (${from}) is after "to" (${to}). Swap them and call again.`);
       }
 
       let answer;
       try {
-        answer = await forTenant(identity, (db) => answerQuestion(db, question, { from, to, limit }));
+        answer = await forTenant(tenant, (db) => answerQuestion(db, question, { from, to, limit }));
       } catch {
         return databaseError("answer that question");
       }

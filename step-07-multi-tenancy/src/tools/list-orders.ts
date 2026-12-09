@@ -1,13 +1,13 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { requireIdentity } from "../auth/identity";
+import { requireTenant } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { listOrders } from "../sales/orders";
 import { readFailure, toolError } from "./errors";
 
 const DEFAULT_PAGE = 20;
 
-const inputSchema = z.object({
+const inputSchema = z.strictObject({
   from: z.iso.date().optional().describe("First order date to include, as YYYY-MM-DD."),
   to: z.iso.date().optional().describe("Last order date to include, as YYYY-MM-DD."),
   customer: z
@@ -75,7 +75,7 @@ export function registerListOrders(server: McpServer): void {
       },
     },
     async ({ from, to, customer, product, page_size, cursor }, ctx) => {
-      const identity = requireIdentity(ctx);
+      const tenant = requireTenant(ctx);
       if (from && to && from > to) {
         return toolError(`"from" (${from}) is after "to" (${to}). Swap them and call again.`);
       }
@@ -83,7 +83,7 @@ export function registerListOrders(server: McpServer): void {
       const pageSize = page_size ?? DEFAULT_PAGE;
       let page;
       try {
-        page = await forTenant(identity, (db) => listOrders(db, { from, to, customer, product }, pageSize, cursor));
+        page = await forTenant(tenant, (db) => listOrders(db, { from, to, customer, product }, pageSize, cursor));
       } catch (error) {
         return readFailure(error, "list orders");
       }

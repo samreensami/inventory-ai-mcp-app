@@ -1,11 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { requireIdentity } from "../auth/identity";
+import { requireTenant } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { describeSchema } from "../sales/schema-info";
 import { NO_DATA_HINT, databaseError } from "./errors";
 
-const inputSchema = z.object({
+const inputSchema = z.strictObject({
   include_staging: z
     .boolean()
     .default(false)
@@ -50,10 +50,10 @@ export function registerDescribeSchema(server: McpServer): void {
     },
     async ({ include_staging }, ctx) => {
       // The company comes from the verified token only, for the row counts.
-      const identity = requireIdentity(ctx);
+      const tenant = requireTenant(ctx);
       let tables;
       try {
-        tables = await forTenant(identity, (db) => describeSchema(db, include_staging));
+        tables = await forTenant(tenant, (db) => describeSchema(db, include_staging));
       } catch {
         return databaseError("describe the database");
       }

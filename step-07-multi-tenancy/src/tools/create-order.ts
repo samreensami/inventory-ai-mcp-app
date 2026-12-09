@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { hasScope, requireIdentity } from "../auth/identity";
+import { hasScope, requireTenant } from "../tenant/context";
 import { DatabaseUnavailableError, RecoverableError, forTenant } from "../db/tenant";
 import { createOrder } from "../sales/orders";
 import { missingScope, toolError } from "./errors";
@@ -20,7 +20,7 @@ const itemSchema = z.object({
   quantity: z.number().int().min(1).max(10_000).describe("How many units, 1 to 10,000."),
 });
 
-const inputSchema = z.object({
+const inputSchema = z.strictObject({
   customer: z
     .string()
     .trim()
@@ -81,10 +81,10 @@ export function registerCreateOrder(server: McpServer): void {
       },
     },
     async ({ customer, order_date, items }, ctx) => {
-      const identity = requireIdentity(ctx);
+      const tenant = requireTenant(ctx);
       // The scope says this app may write; every member of the company may
       // record orders, so there is no role check beyond membership.
-      if (!hasScope(identity, "sales:write")) return missingScope("sales:write", "create orders");
+      if (!hasScope(tenant, "sales:write")) return missingScope("sales:write", "create orders");
 
       const date = order_date ?? todayUtc();
       if (date > latestAllowedDate()) {
@@ -94,7 +94,7 @@ export function registerCreateOrder(server: McpServer): void {
 
       let order;
       try {
-        order = await forTenant(identity, (db) => createOrder(db, { customer, order_date: date, items }));
+        order = await forTenant(tenant, (db) => createOrder(db, { customer, order_date: date, items }));
       } catch (error) {
         if (error instanceof RecoverableError) return toolError(`Nothing was saved. ${error.message}`);
         if (error instanceof DatabaseUnavailableError) {

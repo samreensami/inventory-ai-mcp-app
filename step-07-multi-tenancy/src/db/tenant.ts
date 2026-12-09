@@ -1,13 +1,15 @@
+import type { TenantContext } from "../tenant/context";
 import { withConnection } from "./client";
 
 // The ONE place that opens a transaction and sets the company (book lessons
 // 19.8 and 19.9). Every tool's queries run through forTenant().
 
-/** Who the queries run for. Comes from the verified token (src/auth/identity.ts), never from tool input. */
-export interface TenantContext {
-  orgId: string;
-  userId: string;
-}
+/**
+ * What forTenant needs from the tenant context (src/tenant/context.ts): the
+ * company, and the request ID for log lines when this request has one.
+ * Tools pass their whole context; tests may pass just { orgId }.
+ */
+export type TenantScope = Pick<TenantContext, "orgId"> & Partial<Pick<TenantContext, "requestId">>;
 
 /**
  * What a query function gets: the company and a way to run SQL in this
@@ -52,7 +54,7 @@ export class DatabaseUnavailableError extends Error {
  *
  * The company is a parameter ($1), never pasted into the SQL text.
  */
-export async function forTenant<T>(ctx: TenantContext, fn: (db: TenantDb) => Promise<T>): Promise<T> {
+export async function forTenant<T>(ctx: TenantScope, fn:(db: TenantDb) => Promise<T>): Promise<T> {
   // Fail closed: an empty company would match no rows anyway, but say so
   // loudly instead of returning an empty answer that looks like "no sales".
   if (!ctx.orgId) throw new Error("forTenant needs a company from the verified token.");
@@ -78,7 +80,11 @@ export async function forTenant<T>(ctx: TenantContext, fn: (db: TenantDb) => Pro
     if (error instanceof RecoverableError) throw error;
     // Log the message only: pg puts row values in error.detail, and rows
     // never go in logs (book lesson 19.10).
-    console.error("database error:", error instanceof Error ? error.message : String(error));
+    // Log fields start with the company (AGENTS.md, Names), plus the request ID.
+    console.error(
+      `org:${ctx.orgId} request:${ctx.requestId ?? "-"} database error:`,
+      error instanceof Error ? error.message : String(error),
+    );
     throw new DatabaseUnavailableError(error);
   }
 }

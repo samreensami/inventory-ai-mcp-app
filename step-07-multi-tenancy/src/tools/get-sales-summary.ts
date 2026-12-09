@@ -1,12 +1,12 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { requireIdentity } from "../auth/identity";
+import { requireTenant } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { resultRowSchema } from "../sales/questions";
 import { GROUP_BY, salesSummary } from "../sales/summary";
 import { NO_DATA_HINT, readFailure, toolError } from "./errors";
 
-const inputSchema = z.object({
+const inputSchema = z.strictObject({
   group_by: z
     .enum(GROUP_BY)
     .describe("month: revenue and orders per month, oldest first; product: products by revenue; customer: customers by revenue."),
@@ -51,14 +51,14 @@ export function registerGetSalesSummary(server: McpServer): void {
       },
     },
     async ({ group_by, from, to, limit }, ctx) => {
-      const identity = requireIdentity(ctx);
+      const tenant = requireTenant(ctx);
       if (from && to && from > to) {
         return toolError(`"from" (${from}) is after "to" (${to}). Swap them and call again.`);
       }
 
       let summary;
       try {
-        summary = await forTenant(identity, (db) =>
+        summary = await forTenant(tenant, (db) =>
           salesSummary(db, group_by, { from, to, limit: limit ?? (group_by === "month" ? 12 : 10) }),
         );
       } catch (error) {

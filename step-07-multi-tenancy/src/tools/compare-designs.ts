@@ -1,12 +1,12 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { requireIdentity } from "../auth/identity";
+import { requireTenant } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { COMPARISONS, COMPARISON_NAMES, compareDesigns } from "../sales/compare";
 import { resultRowSchema } from "../sales/questions";
 import { NO_DATA_HINT, databaseError } from "./errors";
 
-const inputSchema = z.object({
+const inputSchema = z.strictObject({
   comparison: z
     .enum(COMPARISON_NAMES)
     .describe(COMPARISON_NAMES.map((name) => `${name}: ${COMPARISONS[name].summary}`).join("; ")),
@@ -42,10 +42,10 @@ export function registerCompareDesigns(server: McpServer): void {
       },
     },
     async ({ comparison }, ctx) => {
-      const identity = requireIdentity(ctx);
+      const tenant = requireTenant(ctx);
       let result;
       try {
-        result = await forTenant(identity, (db) => compareDesigns(db, comparison));
+        result = await forTenant(tenant, (db) => compareDesigns(db, comparison));
       } catch {
         return databaseError("compare the two designs");
       }

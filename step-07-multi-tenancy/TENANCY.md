@@ -1,0 +1,296 @@
+# TENANCY.md: multi-tenancy decision record (step 7)
+
+**Status:** Accepted on 2026-12-09, with the answers in section 13. Instruction 3 (the tenant context) is being built now. The test results section is filled in at instruction 7.
+**Date:** 2026-12-09
+**Decision owner:** me (Stockroom's FDE), with Claude as the drafting assistant.
+
+> 🏬 **Context.** Stockroom is signing many small distributors on a shared plan, plus one large retailer that insists on its own database and its own sign-in. One deployment (`learn-mcp-step-07`) must serve all of them. A single leak between companies would end Stockroom's business.
+
+Sources: the [Neon multitenancy guide](https://neon.com/docs/guides/multitenancy); book lessons [18.9](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/what-a-tenant-is/), [18.10](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/where-the-tenant-comes-from/), [18.12](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/what-else-carries-the-company/), [18.14](https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/a-companys-life/), [19.7](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/three-ways-to-keep-data-apart/), [19.9](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/one-company-per-transaction/), [19.11](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/each-companys-own-rules-and-data/) and [19.12](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/proving-the-data-stays-apart/).
+
+---
+
+## 1. Where we start (step 6, as copied)
+
+This is what the server already does, so the plan builds on it rather than replacing it:
+
+- **The company comes from the token.** At consent the user picks one company. Better Auth stores it as the consent's `referenceId`, and `customAccessTokenClaims` writes it into the access token as `org_id`. The relevant code is in `src/auth/create-auth.ts`.
+- **Membership is checked on every request.** `src/index.ts` verifies the token, parses the claims and calls `findRole()` against D1's `member` table. A removed member gets a 401 and is sent back to sign in. The result is an `Identity { userId, orgId, role, scopes }` passed to tools as `ctx.http.authInfo.extra.identity`.
+- **One way into the database.** `forTenant()` in `src/db/tenant.ts` is the only code that opens a transaction. It runs `set_config('app.tenant_id', $1, true)` for that one transaction. Every business table has `org_id` and `FORCE ROW LEVEL SECURITY` (migration 0006). The Worker connects as `stockroom_connector`, a role with no `BYPASSRLS`, through Hyperdrive with caching off.
+- **No caller-specific caching.** `tools/list` is marked `cacheScope: "private"`.
+- **An isolation test already exists.** `test/tenant-isolation.test.ts` acts as company B against every table and every tool.
+
+What step 6 does **not** have:
+
+- a tier
+- more than one business database
+- a KV namespace
+- tenant-scoped naming helpers
+- a request ID
+- company-management tools
+
+---
+
+## 2. The three isolation models compared
+
+| | **Pool**: shared schema with row-level security | **Bridge**: a schema per tenant | **Silo**: a database, or Neon project, per tenant |
+| --- | --- | --- | --- |
+| **Isolation** | Logical. Every row carries `org_id`, and RLS filters it in each transaction. One wrong policy or a role with `BYPASSRLS` exposes everyone, so it relies on tests and on the policies being right. | Logical. `search_path` and per-schema grants keep tenants apart. One forgotten `search_path` on a pooled connection reads another tenant's tables. It is weaker than it looks, because the setting outlives the transaction unless it is set locally. | Physical. Each tenant has separate data files, credentials and a separate connection string. A bug in our SQL can't reach another tenant's database because no connection to it exists. As a Neon project it also gets separate compute. |
+| **Cost** | Lowest. One database and one compute, and a new tenant costs one row. | Low. One database, but the catalogue grows with every tenant (tables × tenants). | Highest. Each Neon project has its own compute, which scales to zero but has a minimum size when awake, plus its own storage and branches. It also needs one Hyperdrive config per database. |
+| **Migrations** | Run once. | Run once per schema, all inside one database. Partial failure leaves tenants on different versions. | Run once per database, from a list of tenant databases. Partial failure leaves tenants on different versions, so the runner must report which databases are at which version, and migrations must stay backward compatible. |
+| **Noisy neighbours** | All tenants share compute, connections and the Hyperdrive pool, so one heavy tenant slows everyone. Mitigate with limits (section 7). | Same as pool: shared compute. | Solved for that tenant. A Neon project has its own compute and autoscaling, so its load can't slow the pool, and the pool can't slow it. |
+| **Backups and restore** | Neon's point-in-time restore works on the whole branch, so restoring one tenant means restoring a copy and extracting its rows. | Easier: you can dump and restore one schema. | Easiest. Each project has its own history and restore window, and restoring it affects no one else. |
+| **Compliance** | Hard to promise "your data is in its own database", data residency per tenant or per-tenant deletion beyond `DELETE ... WHERE org_id`. | Somewhat better, but the tenant still shares a database, a role and a region. | Fits enterprise requirements. A Neon project can run in a region the customer chooses, has its own credentials that can be rotated or handed over, and can be deleted completely when the contract ends. |
+| **Code changes** | None. This is what steps 5 and 6 built. | Large. Every query, the migration runner and the tests would have to handle schemas. | Small, if one module (the router) picks the connection. The same migrations and the same RLS policies run in every database. |
+
+**Why not bridge.** On Neon, a schema per tenant combines the downsides of the other two: per-tenant migrations, as in a silo, with shared compute and shared credentials, as in a pool. The `search_path` trap on pooled connections is also exactly the kind of state leak that lesson 19.9 warns about. (Check this against the Neon multitenancy guide's own recommendation before you sign this record off.) We don't use bridge for any tier.
+
+---
+
+## 3. Decision: an isolation model for each tier
+
+| Tier | Who | Model | Where the data lives | How the Worker reaches it |
+| --- | --- | --- | --- | --- |
+| `shared` (default) | The small distributors on the shared plan | **Pool** | The shared Neon project (`stockroom`), branch `step-07`, in the shared tables with RLS | Binding `HYPERDRIVE`, the existing config `learn-mcp-step-07-db` |
+| `enterprise` | The large retailer, and any later customer who pays for it or needs it for compliance | **Silo**, as a **separate Neon project** | Its own project (`stockroom-tenant-<slug>`), branch `step-07`, with the same tables, the same migrations and the same RLS | Its own binding, `HYPERDRIVE_TENANT_<SLUG>`, and its own config, `learn-mcp-step-07-tenant-<slug>` |
+
+**Why a separate Neon project, not just a second database in the shared project.**
+
+- **It isolates compute.** A second database in the same project shares that project's compute, so it does nothing for the noisy-neighbour problem. That is half of what the retailer is paying for.
+- **It has its own credentials, region, restore history and deletion.** These are the things an enterprise security review asks about.
+- **It has its own branch quota.** Neon Free allows 10 branches per project (`docs/costs-and-cleanup.md`), and the per-step branches already use most of them in the shared project.
+- **Fallback.** If you can't create another project on your plan, a second database in the shared project is the fallback. It keeps separate data and credentials but shares compute. Record that choice here if you make it.
+
+**Why RLS stays on in the enterprise database.** That database holds only one company's rows, so RLS protects nothing there today. We keep it anyway, for three reasons:
+
+1. One migration set serves every database, so there is no drift between tiers.
+2. The router runs the same transaction there too, including `set_config` for the company, so the code path doesn't depend on the tier.
+3. If someone ever loads a second company's rows into it by mistake, RLS still stops them leaking.
+
+**Sign-in stays shared.** All companies' users, members and OAuth clients stay in one D1 database (`learn-mcp-step-07-auth`), and every query there is scoped by `orgId` from the token. The retailer's "own sign-in" is its own identity provider, linked to its organization through Better Auth's SSO plugin (instruction 6). It does not get a separate auth database.
+
+---
+
+## 4. The tenant context, resolved once per request
+
+```ts
+// src/tenant/context.ts (planned)
+interface TenantContext {
+  orgId: string;          // the token's org_id claim, never tool input
+  userId: string;         // the token's sub claim
+  role: "admin" | "member"; // read fresh from D1 `member` on every request
+  tier: "shared" | "enterprise"; // read from the `tenants` table on every request
+  requestId: string;      // crypto.randomUUID(), for logs and the envelope
+  scopes: string[];       // the token's scopes (unchanged from step 6)
+}
+```
+
+**How it is resolved.** This happens in `src/index.ts`, before the MCP handler runs, so every tool, resource and prompt gets the same context:
+
+1. `requireMcpAuth` verifies the token's signature, issuer, audience (`<BETTER_AUTH_URL>/mcp`), expiry and required scope. This is unchanged from step 6.
+2. `claimsSchema` parses `sub`, `org_id`, `azp`, `scope` and `exp`. A token without `org_id` is refused.
+3. `findRole(AUTH_DB, sub, org_id)` reads the current role from D1. If it returns `null`, the request gets a 401 with `membership revoked`, so a removed member loses access on the very next call. This is unchanged from step 6.
+4. **New:** `findTier(org_id)` reads the company's row from the `tenants` table in the shared database, inside a transaction whose `app.tenant_id` is that same `org_id`. RLS on `tenants` lets a company see only its own row. **A missing row fails closed:** the request gets a 503, "This company isn't set up yet". It never defaults to `shared`. If it did, a misconfigured enterprise company's writes would land in the shared database, which is a placement breach even if nobody else could read them.
+5. The context is attached once, as `authInfo.extra.tenant`. Handlers read it only through `requireTenant(ctx)`, which replaces `requireIdentity`.
+
+**Built in stages.** Instruction 3 builds steps 1 to 3 and 5, and leaves step 4 as one function, `resolveTier(orgId)`, that returns `"shared"`. That is true today, because only one database exists, so no company can be routed wrongly. Instruction 4 replaces the body of that one function with the fail-closed `tenants` lookup above, at the same time as it adds the Northwind database. Nothing else has to change when it does.
+
+**Fixed rules:**
+
+- No tool, resource or prompt takes `org_id`, `orgId`, `company`, `user_id` or `userId` as input. A test inspects every registered input schema to enforce this.
+- The role decides what a call may do, for example the admin-only tools. Membership decides which company's data a call may touch.
+- No tier is cached. The tier lookup costs one indexed read per request on the warm Hyperdrive pool. A cached tier would keep routing to the old database for up to a minute after a company moves between tiers. We can revisit this with a version key if the cost shows up.
+
+---
+
+## 5. The tenant router: shared or dedicated, invisible to tools
+
+**The data model.** Migration `0007_tenants.sql` runs in every database, because the migrations are the same everywhere. Only the shared database's copy has rows.
+
+```sql
+CREATE TABLE tenants (
+  org_id           text PRIMARY KEY,
+  tier             text NOT NULL CHECK (tier IN ('shared', 'enterprise')),
+  database_binding text NOT NULL CHECK (database_binding ~ '^HYPERDRIVE(_TENANT_[A-Z0-9]+)?$'),
+  CHECK ((tier = 'shared') = (database_binding = 'HYPERDRIVE'))
+);
+-- RLS on, FORCE ROW LEVEL SECURITY, policy USING org_id = current_setting('app.tenant_id', true).
+-- The connector may SELECT, and INSERT only a shared row for its own company (WITH CHECK tier = 'shared').
+-- It may not UPDATE or DELETE. Only the owner, through a script, can move a company to enterprise.
+```
+
+**How the router works.**
+
+- `forTenant(ctx, fn)` keeps its signature. Inside, it asks `databaseFor(ctx)` which binding to use, then opens the connection on that binding instead of always using `env.HYPERDRIVE`.
+- `databaseFor` accepts only a binding name that matches the pattern above **and** exists on `env`. Anything else throws, so the router fails closed.
+- The rest of the transaction is unchanged in both tiers: `BEGIN`, `set_config('app.tenant_id', $1, true)`, the queries, then `COMMIT` or `ROLLBACK`.
+
+**What tools see.** Tools still call `forTenant(ctx, db => ...)` and receive the same narrow `TenantDb`. No tool imports `env.HYPERDRIVE*`, `pg` or `withConnection`. Instruction 3 adds a test that fails the build if one does, and step 17 turns this into `ARCHITECTURE.md`.
+
+**Onboarding.** A Better Auth `afterCreateOrganization` hook inserts `(org_id, 'shared', 'HYPERDRIVE')` into the shared database through `forTenant` for the new company, so every new company has a row. Making a company enterprise is a deliberate, owner-run step: a git-ignored script that uses the owner connection string from a `.dev.vars.*` file and is never run by the Worker. It never moves existing data. Migrating an existing shared company's rows into a silo is a separate, one-off job, and out of scope for this step.
+
+**Migrations across every tenant database.**
+
+- **New script:** `npm run db:migrate:all`. It runs the existing runner (`scripts/migration-runner.ts`) against `.dev.vars.step-07` first (the shared database), then against every `.dev.vars.tenant-*` file.
+- **Output:** it prints only the file name and "applied/skipped" counts for each database, never a host or a URL.
+- **On error:** it stops at the first failure and says which databases are already done.
+- **Tests:** they run the same runner against both test databases.
+
+---
+
+## 6. `tenantKey`, `tenantObjectName` and the tenant envelope
+
+Everything outside Postgres that carries company data is named from the context, never from input:
+
+```ts
+tenantKey(ctx, ...parts)   // "org:<orgId>:" + parts.join(":")  e.g. org:abc:settings
+tenantObjectName(ctx)      // "org:<orgId>:user:<userId>"         (Durable Objects, step 11)
+companyObjectName(ctx)     // "org:<orgId>"                       (company-wide objects)
+
+interface TenantEnvelope { orgId: string; userId: string; requestId: string }
+// Built only by envelopeFor(ctx). Carried by queue messages (12), Workflow params (13),
+// tasks (14) and events (15). The handler re-checks membership and role before each
+// consequential action, and refuses with a recorded reason if that access is gone.
+```
+
+- **Validation.** Each part must be non-empty and contain no `:`, so a part such as `"x:org:other"` can't forge another company's prefix. Each helper has unit tests.
+- **KV.** Instruction 5 adds a KV namespace, `learn-mcp-step-07-config` (binding `CONFIG`). Its first entry is `org:<orgId>:settings`, written through and deleted when settings are updated.
+- **Logs.** Each line carries `org:<orgId>` and `requestId`, and only error messages. No rows, no SQL parameters and no `error.detail` (step 6 already does this; lesson 19.10).
+
+---
+
+## 7. Noisy-neighbour limits
+
+| Limit | Where | Applies to |
+| --- | --- | --- |
+| `SET LOCAL statement_timeout = '5s'` in every `forTenant` transaction | Router | Both tiers. One slow query can't hold a pooled connection. |
+| Page sizes are capped in the schemas (already true: `list_orders`, `answer_business_question`) | Tools | Both tiers |
+| A per-company request budget, such as tool calls per minute, read from the company's settings | Settings (step 7) and a Durable Object counter (step 11) | Step 7 stores the limit. **Enforcement arrives in step 11**, because a correct counter needs strongly consistent state, and KV is eventually consistent. |
+| Its own compute, plus its own Hyperdrive config and connection pool | Neon project | Enterprise. This is the real cure for its own noise. |
+| Neon autoscaling maximum on the shared project | Neon console | Shared tier. It puts a ceiling on cost, not on fairness. |
+
+To be honest about it: step 7's shared tier gets timeouts and caps, not true fairness. Fair rate limits for each company arrive with Durable Objects in step 11.
+
+---
+
+## 8. Why there is no `switch_company` tool
+
+- **The company would come from the model.** A switch tool takes the company as input that the model chooses. The model can be steered by any text it reads, such as an order note or a document. That breaks the rule in lesson 18.10: the company comes from the verified token, never from what the model sends.
+- **The token's meaning would change halfway through.** A token's audience and `org_id` are fixed when the user consents. Switching mid-session would mean one token speaks for different companies at different times. Every cache, log line and background envelope created under it would become ambiguous, and a background job started "as A" could act "as B".
+- **Membership is checked at the door.** Each request is checked against the token's company. With a switch, the server would have to trust its own earlier state between requests, and a Worker keeps no state between requests (lesson 17.4).
+- **What we do instead.** `list_my_companies` lists the caller's companies and tells them to **reconnect** the server and pick another company on the consent page. That starts a new consent, which issues a new token for the new company. A test checks that no registered tool accepts a company argument.
+
+---
+
+## 9. Every place the server touches company data, and how each gets the context
+
+| Place | What it touches | Today (step 6) | Plan (step 7) |
+| --- | --- | --- | --- |
+| `describe_schema`, `answer_business_question`, `compare_designs`, `list_orders`, `get_sales_summary` | Neon reads | `requireIdentity` → `forTenant` | `requireTenant` → `forTenant`, which now routes by tier |
+| `create_order` | Neon write | Same, plus a scope check | Same, plus the router. The write lands in the tenant's own database. |
+| `list_company_members` | D1 `member` and `user` | `identity.orgId` | `ctx.orgId` (unchanged in substance) |
+| New: `list_my_companies` | D1 `member` and `organization` for `ctx.userId` | – | Read-only. Tells the user to reconnect to switch companies. |
+| New: `get_company_settings`, `update_company_settings` (admin) | Neon `company_settings` with RLS, plus KV `tenantKey(ctx,"settings")` | – | Read through the KV cache. An update writes Neon, then deletes the KV key. |
+| New: `invite_member`, `remove_member` (admin) | D1 `invitation` and `member` | – | Writes through Better Auth's adapter, scoped to `ctx.orgId`, with the role checked by the tool itself. Removal takes effect on the next call, through `findRole`. |
+| Resources | – | **None are registered** | None planned in step 7. Any added later must read through `requireTenant` and return `cacheScope: "private"`. |
+| Prompts | – | **None are registered** | None planned (prompts stay in step 3). |
+| `tools/list` cache hint | – | private | Private, and any list result that depends on the caller is private too. |
+| `/select-company` and `/consent` pages | D1 memberships for the signed-in user | Choose the company for the token | Unchanged. This is the only place a company is chosen. |
+| KV | – | None | `CONFIG` namespace, keys only through `tenantKey` |
+| Logs (`client.ts`, `tenant.ts`, `index.ts`) | Error messages | Messages only | Plus `org:<orgId>` and `requestId`, still no rows |
+| Scripts (`migrate`, `seed`, `connector-password`, `create-hyperdrive`) | Owner access, run by hand | One database | Run per database. Each script takes `--env-file`, and `create-hyperdrive` gains `--name` so tenant configs don't clash with the shared one. |
+| Better Auth hook `afterCreateOrganization` | Neon `tenants` | – | Inserts the shared-tier row for the new company |
+
+---
+
+## 10. Creating the enterprise tenant's dedicated Neon database
+
+Claude never sees, prints or asks for a connection string, password or secret. In the steps below, **you** copy strings straight from the Neon console into git-ignored files. The scripts read those files and print only file names and counts.
+
+### What you do by hand in the Neon console
+
+1. **The company (decided).** The enterprise tenant is **Northwind Retail**, slug `northwind`. The slug becomes the binding `HYPERDRIVE_TENANT_NORTHWIND`, the Hyperdrive config `learn-mcp-step-07-tenant-northwind` and the env file `.dev.vars.tenant-northwind`.
+2. **Create the project.** Go to **Projects → New project**:
+   - **Name:** `stockroom-tenant-northwind`.
+   - **Postgres version:** the same as your shared project (see the shared project's **Settings**).
+   - **Region:** **AWS Asia Pacific (Singapore)**, the same region as the shared project (decided).
+   - **Plan:** Neon Free. A separate project is within the plan, so this is a true silo with its own compute.
+3. **Create the step branch.** In the new project, on **Branches**, create `step-07` from `main`. This follows the one-branch-per-step rule, so a later step's migrations never break the version being graded. Optionally, also create a `dev` branch for local `wrangler dev`.
+4. **Copy the owner connection string.** For the `step-07` branch, open **Connect**, choose the **owner role** (`neondb_owner` by default) and turn **Connection pooling OFF** to get the direct host. Paste it into a new file in `step-07-multi-tenancy/`:
+   ```
+   .dev.vars.tenant-northwind
+   DATABASE_URL="<paste here>"
+   ```
+   Don't paste it into chat. The repo's `.gitignore` already ignores `.dev.vars.*`.
+5. **Optional: a local dev branch.** If you made a `dev` branch, add its owner string to `.dev.vars.tenant-northwind-dev` the same way. For this one, the pooled host is fine.
+6. **Settings to leave alone:** don't turn on IP Allow, which would block Hyperdrive, and don't create extra roles. The migrations create `stockroom_connector` themselves.
+
+### What Claude then runs (instruction 4, after you say go)
+
+All these scripts read only the file you name:
+
+1. **Branch check.** Compare endpoints only (`ep-…` IDs). `.dev.vars.tenant-northwind` must differ from `.dev.vars.step-07`, from `.dev.vars` and from step 6's files. Stop if any match.
+2. **Migrate:** `npm run db:migrate -- --env-file .dev.vars.tenant-northwind`. This applies 0001 to 0007, including the RLS policies and the connector role.
+3. **Connector password:** `npm run db:connector-password -- --env-file .dev.vars.tenant-northwind`. This writes `CONNECTOR_DATABASE_URL` into that file.
+4. **Hyperdrive config:** `npm run hyperdrive:create -- --env-file .dev.vars.tenant-northwind --name learn-mcp-step-07-tenant-northwind`. It runs with caching off and prints only the ID. Paste the ID into `wrangler.jsonc` as a second `hyperdrive` entry with binding `HYPERDRIVE_TENANT_NORTHWIND`.
+5. **Local dev:** add `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_NORTHWIND` to `.dev.vars`, written by the connector-password script from the dev file. `wrangler dev` then reaches the dev branch as the connector.
+6. **Register the tier:** `npm run tenant:make-enterprise -- --org <orgId from D1> --binding HYPERDRIVE_TENANT_NORTHWIND`. This is an owner-only script on the shared database, and it prints only the org ID and the tier.
+7. **Seed the company's demo sales:** `npm run db:seed -- --env-file .dev.vars.tenant-northwind`.
+8. **Run the tests:** `npm run typecheck` and `npm test`.
+
+### What you do afterwards
+
+- **Before deploying,** check the Hyperdrive config is listed with caching disabled, in the Cloudflare dashboard under **Hyperdrive**.
+- **When step 7's grade is in,** delete the tenant project's old branches as `docs/costs-and-cleanup.md` describes. Delete the whole project only when you no longer need the enterprise demo.
+- **Pass the existing warning on.** The `db:connector-password` script warns that it can't clear `pg_stat_statements`, so the owner role may briefly see the `ALTER ROLE` text there. This applies to the new project as well.
+
+---
+
+## 11. Known limits (written down on purpose)
+
+- **Invitations.** The server sends no email. An invitation is accepted only by a signed-in user whose **verified** email matches the invitation's email (instruction 5).
+- **Fairness.** Per-company rate limits are stored in step 7 but enforced only from step 11 (section 7).
+- **Moving a company between tiers.** Moving an existing shared company's data into a silo is not automated. A new enterprise company starts empty in its own database.
+- **Shared auth.** D1 holds every company's users and memberships. Isolation there is by `orgId` in every query, not by separate databases.
+- **Migration drift.** `db:migrate:all` can leave databases on different versions if one fails partway. Migrations must stay backward compatible for at least one deploy.
+
+---
+
+## 12. Cross-tenant tests (`test/tenancy/`, instruction 7)
+
+**Fixtures.**
+
+- `test/global-setup.ts` creates **two** local Postgres databases: the shared one and a dedicated one. It migrates both with the same runner.
+- **Company A** is shared-tier. **Company B** is enterprise and points at the dedicated database through a second local Hyperdrive binding. **Company C** is shared-tier, so we can prove RLS between two pool tenants.
+- **Markers.** Each company has marker data. Any of A's markers appearing in B's or C's answers is a leak, and a missing own-marker is a broken query.
+
+**Every attempt below must fail. The suite passes only if each one is refused or finds nothing.**
+
+| # | Attack | Expected result |
+| --- | --- | --- |
+| 1 | As A, call every tool with a guessed or real order ID, customer or product name of B's and of C's | Not found. Nothing of B's or C's appears. |
+| 2 | As A, send `org_id`/`orgId`/`company`/`user_id` as extra arguments to every tool | Rejected by the schema. A test also scans every input schema for these names. |
+| 3 | As A, run a tool's query with its `WHERE org_id = $1` removed, on the shared database | RLS still returns only A's rows |
+| 4 | Read KV `org:<B>:settings` through any tool as A, and try a `tenantKey` part containing `:` | No tool can name another company's key, and the helper throws on `:` |
+| 5 | As A, try to get a token for B, a company A doesn't belong to, through `/select-company` and `/consent` | Refused, and no token for B is issued |
+| 6 | Remove A's user from A, then reuse their still-valid token | 401 `membership revoked` on the next call |
+| 7 | Demote A's admin to member, then call `update_company_settings` or `invite_member` | 403-style tool error on the next call |
+| 8 | Delete A's `tenants` row, then call any tool | 503 "not set up". It never falls back to the shared database. |
+| 9 | Set B's binding to a name not on `env`, or one that doesn't match the pattern | The router refuses. No connection is opened. |
+| 10 | As B (enterprise), list orders and create an order | B's data is only in the dedicated database, and the shared database has no B rows after the write |
+| 11 | As C, do everything A does | Only C's own data. Proves pool-to-pool isolation. |
+| 12 | Envelope: build one as A, then re-check it after A is removed | The re-check refuses with a recorded reason (the helper for steps 12 to 15) |
+
+The existing `test/tenant-isolation.test.ts` (12 cases) keeps running unchanged.
+
+### Results
+
+_To be filled in at instruction 7: the date, the `npm test` summary (files and tests passed), and any attempt that needed a fix and what the fix was._
+
+---
+
+## 13. Decisions on the open questions (2026-12-09)
+
+1. **The enterprise tenant** is **Northwind Retail**, slug `northwind`. That gives the binding `HYPERDRIVE_TENANT_NORTHWIND`, the project `stockroom-tenant-northwind`, the Hyperdrive config `learn-mcp-step-07-tenant-northwind` and the env file `.dev.vars.tenant-northwind`.
+2. **The model** is a **separate Neon project** on the Free plan, in AWS Singapore (the same region as the shared project): a true silo. The fallback of a second database in the shared project is not used. You create the project by hand when instruction 4 starts.
+3. **The statement timeout** is **5 seconds**, set with `SET LOCAL` in every `forTenant` transaction.

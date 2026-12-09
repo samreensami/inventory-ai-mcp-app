@@ -3,10 +3,11 @@ import { createMcpHandler } from "agents/mcp/server";
 import { env } from "cloudflare:workers";
 import { getAuth } from "./auth/auth";
 import { MCP_PATH, REQUIRED_SCOPES, SCOPES } from "./auth/create-auth";
-import { type Identity, claimsSchema, toAuthInfo } from "./auth/identity";
+import { claimsSchema } from "./auth/identity";
 import { findRole } from "./auth/memberships";
 import { consentPage, selectCompanyPage, signInPage } from "./auth/pages";
 import { createServer } from "./server";
+import { type TenantContext, resolveTier, toAuthInfo } from "./tenant/context";
 
 // Created once, when the Worker starts. The handler keeps no request data:
 // on every request it calls the factory to build a fresh MCP server.
@@ -61,20 +62,24 @@ const protectMcp = () => requireMcpAuth(
     // closed), so this only catches a malformed token.
     if (!claims.success) return noLongerMember();
 
-    // The company comes ONLY from the verified token; the role comes from D1,
-    // looked up fresh on every request.
+    // The tenant context, resolved ONCE for this request (TENANCY.md section 4).
+    // The company comes ONLY from the verified token. Membership and role come
+    // from D1, looked up fresh on every request, so a removed member is refused
+    // here and a demoted admin is a plain member on their very next call.
     const role = await findRole(env.AUTH_DB, claims.data.sub, claims.data.org_id);
     if (role === null) return noLongerMember();
 
-    const identity: Identity = {
-      userId: claims.data.sub,
+    const tenant: TenantContext = {
       orgId: claims.data.org_id,
+      userId: claims.data.sub,
       role,
+      tier: await resolveTier(claims.data.org_id),
+      requestId: crypto.randomUUID(),
       scopes: claims.data.scope.split(" ").filter(Boolean),
     };
-    const authInfo = toAuthInfo(bearerToken(request), claims.data.azp, RESOURCE, claims.data.exp, identity);
-    // The SDK's standard way to hand a verified caller to tools: they read
-    // it from ctx.http.authInfo (see src/auth/identity.ts).
+    const authInfo = toAuthInfo(bearerToken(request), claims.data.azp, RESOURCE, claims.data.exp, tenant);
+    // The SDK's standard way to hand a verified caller to handlers: they read
+    // it from ctx.http.authInfo, only through requireTenant() (src/tenant/context.ts).
     return mcpHandler.fetch(request, { authInfo });
   },
   { resource: RESOURCE, requiredScopes: REQUIRED_SCOPES, challengeScopes: SCOPES },
