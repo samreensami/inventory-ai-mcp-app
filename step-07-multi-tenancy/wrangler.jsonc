@@ -1,0 +1,54 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live while they are graded.
+  "name": "learn-mcp-step-07",
+  "main": "src/index.ts",
+  // Kept at 2026-12-04 (as in steps 3 to 5): the pinned Wrangler 4.169.1 supports dates
+  // only up to 2026-12-04, and a later one stops the tests from starting. No nodejs_compat flag:
+  // Node.js compatibility is on by default for compatibility dates from 2026-08-04.
+  "compatibility_date": "2026-12-04",
+  // Business data (the sales) lives in Neon Postgres, reached through
+  // Hyperdrive, which pools connections close to the database. The config
+  // points at the step-07 (production) branch as stockroom_connector, the
+  // least-privilege role, over Neon's DIRECT host (Hyperdrive does the
+  // pooling), with query caching OFF: a cache keyed on query text can't see
+  // the company set in the transaction. It holds the password, so it is
+  // created by scripts/create-hyperdrive.ts and only its ID lives here.
+  //
+  // Locally, `wrangler dev` and the tests skip Hyperdrive and connect
+  // directly to the string in CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
+  // (your dev branch, as the connector; see .dev.vars.example). Never put a
+  // connection string here: this file is committed.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      // PLACEHOLDER until you run `npm run hyperdrive:create` for the step-07
+      // branch: put the ID it prints here. Never step 6's ID: that config points
+      // at the step-06 branch, which must stay as it is while step 6 is graded.
+      "id": "00000000000000000000000000000000"
+    }
+  ],
+
+  // Better Auth's database: users, sessions, companies, members and OAuth clients.
+  // Auth data only; business data never goes in D1. Its own database per step,
+  // so step 7's migrations can never touch another step.
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-07-auth",
+      "database_id": "f074761e-b5a6-496c-a6e7-2c4dc145a066",
+      // Better Auth's schema, copied from step 4 and applied to this database.
+      "migrations_dir": "migrations"
+    }
+  ],
+  // The public URL of the deployed Worker: Better Auth's base URL, the OAuth
+  // issuer, and (with /mcp) the audience every access token must carry.
+  // .dev.vars overrides it with http://localhost:8787 for `wrangler dev`.
+  // BETTER_AUTH_SECRET is a secret, set with `wrangler secret put`, never here.
+  "vars": {
+    "BETTER_AUTH_URL": "https://learn-mcp-step-07.techbitz-ai-solutions.workers.dev"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

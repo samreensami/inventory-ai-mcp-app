@@ -1,0 +1,29 @@
+# Local secrets for `wrangler dev` go in .dev.vars (never committed).
+# Copy this file to .dev.vars and fill in your own values.
+
+# Where the Worker runs locally. The deployed URL is set in wrangler.jsonc.
+BETTER_AUTH_URL="http://localhost:8787"
+
+# Signs sessions and the OAuth flow's signed query. Generate a long random value, e.g.
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+# Set the production one with: npx wrangler secret put BETTER_AUTH_SECRET
+BETTER_AUTH_SECRET="replace-me"
+
+# Your Neon DEV branch's connection string as the OWNER role (Neon console:
+# your branch, Connect). Only the scripts use it: `npm run db:migrate`,
+# `npm run db:seed` and `npm run db:connector-password`. The Worker never does.
+# Keep sslmode=verify-full: it checks Neon's certificate.
+DATABASE_URL="postgresql://replace-me:replace-me@your-branch-pooler.region.aws.neon.tech/neondb?sslmode=verify-full"
+
+# Written for you by `npm run db:connector-password`; don't type them.
+# The same branch as the connector role (stockroom_connector). The second name
+# is the one `wrangler dev` reads for the HYPERDRIVE binding, so local runs
+# connect straight to your dev branch as the connector, never as the owner.
+# CONNECTOR_DATABASE_URL="..."
+# CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="..."
+
+# Production (the step-07 branch) goes in its own git-ignored file,
+# .dev.vars.step-07, with the same DATABASE_URL name but Neon's DIRECT host
+# (no -pooler): `npm run db:migrate -- --env-file .dev.vars.step-07`, then
+# `npm run db:connector-password -- --env-file .dev.vars.step-07`, then
+# `npm run hyperdrive:create`.
