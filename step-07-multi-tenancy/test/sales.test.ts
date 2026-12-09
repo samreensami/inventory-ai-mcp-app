@@ -220,7 +220,7 @@ describe("tenant isolation: one company never sees another's sales", () => {
 });
 
 describe("tools/list", () => {
-  it("offers the sales tools, with create_order the only one that writes", async () => {
+  it("offers the sales and company tools, each with the right annotations", async () => {
     const response = await postMcp(ownerToken, "tools/list");
     const body = (await response.json()) as {
       result: { tools: { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean } }[] };
@@ -235,13 +235,23 @@ describe("tools/list", () => {
         "get_sales_summary",
         "list_company_members",
         "list_orders",
+        // Step 7: the company itself.
+        "list_my_companies",
+        "get_company_settings",
+        "update_company_settings",
+        "invite_member",
+        "remove_member",
       ].sort(),
     );
+    // Writes: an order, the settings, an invitation, a removal.
+    const WRITES = new Set(["create_order", "update_company_settings", "invite_member", "remove_member"]);
+    // Destructive: replaces old settings, or takes someone's access away.
+    const DESTRUCTIVE = new Set(["update_company_settings", "remove_member"]);
     for (const tool of tools) {
-      const writes = tool.name === "create_order";
-      expect(tool.annotations?.readOnlyHint, tool.name).toBe(!writes);
-      expect(tool.annotations?.destructiveHint, tool.name).toBe(false);
+      expect(tool.annotations?.readOnlyHint, tool.name).toBe(!WRITES.has(tool.name));
+      expect(tool.annotations?.destructiveHint, tool.name).toBe(DESTRUCTIVE.has(tool.name));
+      // Only create_order makes something new on every call.
+      expect(tool.annotations?.idempotentHint, tool.name).toBe(tool.name !== "create_order");
     }
-    expect(tools.find((t) => t.name === "create_order")?.annotations?.idempotentHint).toBe(false);
   });
 });

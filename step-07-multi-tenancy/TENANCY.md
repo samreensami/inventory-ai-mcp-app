@@ -1,6 +1,11 @@
 # TENANCY.md: multi-tenancy decision record (step 7)
 
-**Status:** Accepted on 2026-12-09, with the answers in section 13. Instruction 3 (the tenant context) and instruction 4 (the tenants table, the router and Northwind's own database) are built and tested locally. Nothing is deployed yet. The test results section is filled in at instruction 7.
+**Status:** Accepted on 2026-12-09, with the answers in section 13. Built and tested locally so far:
+- **Instruction 3:** the tenant context.
+- **Instruction 4:** the tenants table, the router and Northwind's own database.
+- **Instruction 5:** company settings, members, invitations and `list_my_companies`.
+
+Nothing is deployed yet. The test results section is filled in at instruction 7.
 **Date:** 2026-12-09
 **Decision owner:** me (Stockroom's FDE), with Claude as the drafting assistant.
 
@@ -176,7 +181,7 @@ interface TenantEnvelope { orgId: string; userId: string; requestId: string }
 ```
 
 - **Validation.** Each part must be non-empty and contain no `:`, so a part such as `"x:org:other"` can't forge another company's prefix. Each helper has unit tests.
-- **KV.** Instruction 5 adds a KV namespace, `learn-mcp-step-07-config` (binding `CONFIG`). Its first entry is `org:<orgId>:settings`, written through and deleted when settings are updated.
+- **KV.** Instruction 5 added the KV namespace `learn-mcp-step-07-config` (binding `CONFIG`, ID `c8c4fbe7730a45cf830bf9fa340e1c3b`). Its only entry so far is `org:<orgId>:settings`: filled on a read, expiring after 5 minutes, and deleted after every update.
 - **Logs.** Each line carries `org:<orgId>` and `requestId`, and only error messages. No rows, no SQL parameters and no `error.detail` (step 6 already does this; lesson 19.10).
 
 ---
@@ -187,7 +192,7 @@ interface TenantEnvelope { orgId: string; userId: string; requestId: string }
 | --- | --- | --- |
 | `SET LOCAL statement_timeout = '5s'` in every `forTenant` transaction | Router | Both tiers. One slow query can't hold a pooled connection. |
 | Page sizes are capped in the schemas (already true: `list_orders`, `answer_business_question`) | Tools | Both tiers |
-| A per-company request budget, such as tool calls per minute, read from the company's settings | Settings (step 7) and a Durable Object counter (step 11) | Step 7 stores the limit. **Enforcement arrives in step 11**, because a correct counter needs strongly consistent state, and KV is eventually consistent. |
+| A per-company request budget, such as tool calls per minute | A Durable Object counter (step 11) | **Changed from the plan: not stored in step 7.** Instruction 5's settings are the three the step asks for (currency, fiscal year start, sales threshold). The budget, and where it is kept, arrive together in step 11, because a correct counter needs strongly consistent state, and KV is eventually consistent. |
 | Its own compute, plus its own Hyperdrive config and connection pool | Neon project | Enterprise. This is the real cure for its own noise. |
 | Neon autoscaling maximum on the shared project | Neon console | Shared tier. It puts a ceiling on cost, not on fairness. |
 
@@ -222,6 +227,12 @@ To be honest about it: step 7's shared tier gets timeouts and caps, not true fai
 | Logs (`client.ts`, `tenant.ts`, `index.ts`) | Error messages | Messages only | Plus `org:<orgId>` and `requestId`, still no rows |
 | Scripts (`migrate`, `seed`, `connector-password`, `create-hyperdrive`) | Owner access, run by hand | One database | Run per database. Each script takes `--env-file`, and `create-hyperdrive` gains `--name` so tenant configs don't clash with the shared one. |
 | Better Auth hook `afterCreateOrganization` | Neon `tenants` | – | Inserts the shared-tier row for the new company |
+| New: `/accept-invitation` page | D1 `invitation` and `member`, through Better Auth's endpoints | – | The signed-in browser session, never a token or input. Better Auth checks the recipient and the verified email. |
+
+**Built (instruction 5, 2026-12-10):** every row above is built.
+- **Settings** are in `company_settings` (migration 0008), with the same single RLS policy as every other company table. They sit in the company's own database, so Northwind's are in its own project.
+- **The five new tools** take no company or user input. The admin tools check the role from the tenant context **and** the `company:admin` scope.
+- **The data code** is in `src/company/`, which `test/tenancy/boundaries.test.ts` now also checks.
 
 ---
 
@@ -289,6 +300,12 @@ Every script read only the file it was given. No connection string, password or 
    npm run db:seed -- --org <id> --env-file .dev.vars.tenant-northwind
    ```
 
+5. **To let someone accept an invitation** (section 11): confirm out of band that they own the address, then mark it verified. Type the address yourself, in single quotes.
+
+   ```powershell
+   npx wrangler d1 execute learn-mcp-step-07-auth --remote --command "UPDATE ""user"" SET ""emailVerified"" = 1 WHERE email = 'person@example.com'"
+   ```
+
 ### What you do afterwards
 
 - **Before deploying,** check that both Hyperdrive configs, `learn-mcp-step-07-db` and `learn-mcp-step-07-tenant-northwind`, are listed with caching disabled, in the Cloudflare dashboard under **Hyperdrive**.
@@ -300,8 +317,11 @@ Every script read only the file it was given. No connection string, password or 
 
 ## 11. Known limits (written down on purpose)
 
-- **Invitations.** The server sends no email. An invitation is accepted only by a signed-in user whose **verified** email matches the invitation's email (instruction 5).
-- **Fairness.** Per-company rate limits are stored in step 7 but enforced only from step 11 (section 7).
+- **Invitations.** The server sends no email, so `invite_member` gives the admin a link (`/accept-invitation?id=…`, valid for 7 days) to pass on by hand. A link that travels by hand can reach the wrong person, so it is accepted only by a signed-in user whose email **is** the invited one **and is verified**. Better Auth's own accept endpoint enforces both, with `requireEmailVerificationOnInvitation: true`; the page decides nothing itself. Tests cover a wrong person (refused), the right address unverified (refused), the right address verified (accepted, as a member), and reusing the link (refused).
+  - **The catch:** with no email, sign-up can't verify an address, so **an operator verifies it by hand**, after confirming out of band (for example, a call) that the person owns it. That is a manual, trust-bearing step. A client project turns on email verification (Better Auth's `emailVerification`, with an email provider) before go-live, and then this step goes away.
+- **Settings cache.** Settings are cached in KV for up to 5 minutes and deleted after every update, but KV is eventually consistent: another Cloudflare location may serve its old copy for about a minute after a change. That is fine for settings that rarely change. Nothing that must be exact (a limit, a counter, a role) is ever read from KV. A broken cache entry is ignored, and the database answers.
+- **Removing a member.** `remove_member` takes effect on the person's next request (the membership check in `/mcp`), but it doesn't revoke their tokens or sign them out of the browser. Their tokens just stop working here. Admins can't remove themselves, so a company always keeps an admin. It answers the same for "not in your company" and "no such person", so it can't be used to find out who uses the server elsewhere.
+- **Fairness.** There are no per-company rate limits until step 11 (section 7). Step 7 has the statement timeout and page caps only.
 - **Moving a company between tiers.** Moving an existing shared company's data into a silo is not automated. A new enterprise company starts empty in its own database.
 - **Shared auth.** D1 holds every company's users and memberships. Isolation there is by `orgId` in every query, not by separate databases.
 - **One extra query per request.** The placement lookup reads the shared database on every `/mcp` request, including `tools/list`. If the shared database is down, every company is refused with a 503, Northwind included.

@@ -3,9 +3,14 @@ import { registerAnswerBusinessQuestion } from "./tools/answer-business-question
 import { registerCompareDesigns } from "./tools/compare-designs";
 import { registerCreateOrder } from "./tools/create-order";
 import { registerDescribeSchema } from "./tools/describe-schema";
+import { registerGetCompanySettings } from "./tools/get-company-settings";
 import { registerGetSalesSummary } from "./tools/get-sales-summary";
+import { registerInviteMember } from "./tools/invite-member";
 import { registerListCompanyMembers } from "./tools/list-company-members";
+import { registerListMyCompanies } from "./tools/list-my-companies";
 import { registerListOrders } from "./tools/list-orders";
+import { registerRemoveMember } from "./tools/remove-member";
+import { registerUpdateCompanySettings } from "./tools/update-company-settings";
 
 // Every list and read result here depends on who is asking, so none of it may
 // sit in a shared cache where one company's answer could reach another.
@@ -25,7 +30,7 @@ export function createServer(): McpServer {
   const server = new McpServer(
     {
       name: "learn-mcp-step-07",
-      version: "0.6.0",
+      version: "0.7.0",
     },
     {
       cacheHints: {
@@ -44,6 +49,14 @@ export function createServer(): McpServer {
   registerGetSalesSummary(server);
   registerCreateOrder(server);
   registerListCompanyMembers(server);
+
+  // The company itself (step 7). The company always comes from the tenant
+  // context; no tool takes it as input, and none switches it.
+  registerListMyCompanies(server);
+  registerGetCompanySettings(server);
+  registerUpdateCompanySettings(server);
+  registerInviteMember(server);
+  registerRemoveMember(server);
 
   return server;
 }

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 // src/db/tenant.ts may: everything else goes through forTenant(). Vite reads
 // the source files at build time, so this works inside the Workers runtime.
 
-const sources = import.meta.glob(["../../src/tools/*.ts", "../../src/sales/*.ts"], {
+const sources = import.meta.glob(["../../src/tools/*.ts", "../../src/sales/*.ts", "../../src/company/*.ts"], {
   query: "?raw",
   import: "default",
   eager: true,
@@ -24,7 +24,7 @@ const FORBIDDEN: [what: string, pattern: RegExp][] = [
 
 describe("tools and queries never pick a database themselves", () => {
   it("finds the tool and query modules", () => {
-    expect(Object.keys(sources).length).toBeGreaterThanOrEqual(10);
+    expect(Object.keys(sources).length).toBeGreaterThanOrEqual(17);
   });
 
   for (const [file, text] of Object.entries(sources)) {

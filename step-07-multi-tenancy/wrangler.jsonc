@@ -49,6 +49,16 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Per-company settings, cached (TENANCY.md section 6). Neon is the source of
+  // truth; KV only saves a database round trip. Every key starts with the
+  // company (org:<orgId>:settings), built only by tenantKey().
+  "kv_namespaces": [
+    {
+      "binding": "CONFIG",
+      // learn-mcp-step-07-config
+      "id": "c8c4fbe7730a45cf830bf9fa340e1c3b"
+    }
+  ],
   // The public URL of the deployed Worker: Better Auth's base URL, the OAuth
   // issuer, and (with /mcp) the audience every access token must carry.
   // .dev.vars overrides it with http://localhost:8787 for `wrangler dev`.

@@ -92,6 +92,11 @@ export function createAuth({ db, baseURL, secret, onCompanyCreated }: AuthConfig
       // people invited later join as members.
       organization({
         creatorRole: "admin",
+        // The server sends no email, so the invitation link is passed on by
+        // hand and could reach the wrong person. Accepting therefore needs a
+        // signed-in user whose email is the invited one (Better Auth always
+        // checks that) AND is verified (this line). See TENANCY.md section 11.
+        requireEmailVerificationOnInvitation: true,
         organizationHooks: {
           // Every new company starts on the shared tier (TENANCY.md section 5).
           // If this fails the company still exists, with no placement, so its

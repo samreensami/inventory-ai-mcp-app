@@ -18,6 +18,11 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   get_sales_summary: { group_by: "month" },
   create_order: { customer: "Alpha Traders", items: [{ product: "Rice 5kg", quantity: 1 }] },
   list_company_members: {},
+  list_my_companies: {},
+  get_company_settings: {},
+  update_company_settings: { currency: "USD" },
+  invite_member: { email: "someone@example.com" },
+  remove_member: { email: "nobody@example.com" },
 };
 
 /**

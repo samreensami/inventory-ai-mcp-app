@@ -5,7 +5,7 @@ import { getAuth } from "./auth/auth";
 import { MCP_PATH, REQUIRED_SCOPES, SCOPES } from "./auth/create-auth";
 import { claimsSchema } from "./auth/identity";
 import { findRole } from "./auth/memberships";
-import { consentPage, selectCompanyPage, signInPage } from "./auth/pages";
+import { acceptInvitationPage, consentPage, selectCompanyPage, signInPage } from "./auth/pages";
 import { createServer } from "./server";
 import { DatabaseUnavailableError, findPlacement } from "./db/tenant";
 import { type TenantContext, toAuthInfo } from "./tenant/context";
@@ -144,6 +144,7 @@ export default {
     if (request.method === "GET") {
       if (pathname === "/sign-in") return signInPage();
       if (pathname === "/select-company") return selectCompanyPage(getAuth(), request);
+      if (pathname === "/accept-invitation") return acceptInvitationPage(getAuth(), request);
       if (pathname === "/consent") return consentPage(getAuth(), request);
     }
 

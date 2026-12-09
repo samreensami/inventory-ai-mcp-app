@@ -45,6 +45,7 @@ describe("the Worker's database role", () => {
       "staging.order_lines_2nf",
       "schema_migrations",
       "tenants",
+      "company_settings",
     ];
     const kinds = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"];
     const rows = await ownerSql<{ table: string; privilege: string }>(
@@ -56,6 +57,10 @@ describe("the Worker's database role", () => {
     );
     expect(rows.map((r) => `${r.table} ${r.privilege}`)).toEqual([
       "categories SELECT",
+      // Step 7: settings are read by members and written by admins (the tool checks the role).
+      "company_settings INSERT",
+      "company_settings SELECT",
+      "company_settings UPDATE",
       "customers SELECT",
       "order_items INSERT",
       "order_items SELECT",
@@ -93,7 +98,7 @@ describe("row-level security", () => {
     const tables = await ownerSql<{ table: string; enabled: boolean; forced: boolean }>(
       `SELECT "table", enabled, forced FROM (${COMPANY_TABLES}) t ORDER BY 1`,
     );
-    expect(tables.length).toBe(11); // 10 from step 6, plus tenants (step 7)
+    expect(tables.length).toBe(12); // 10 from step 6, plus tenants and company_settings (step 7)
     expect(tables.filter((t) => !t.enabled || !t.forced).map((t) => t.table)).toEqual([]);
   });
 
