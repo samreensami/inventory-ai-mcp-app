@@ -1,4 +1,6 @@
-// npm run hyperdrive:create                      -> creates learn-mcp-step-07-db
+// npm run hyperdrive:create                      -> creates learn-mcp-step-07-db (the shared database)
+// npm run hyperdrive:create -- --env-file .dev.vars.tenant-northwind --name learn-mcp-step-07-tenant-northwind
+//                                                 -> an enterprise company's own database
 // npm run hyperdrive:create -- --update <id>     -> after a new connector password
 //
 // Creates (or updates) the Hyperdrive config for the production branch, with
@@ -14,8 +16,21 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { flag, readEnvFile } from "./env-file.ts";
 
-const NAME = "learn-mcp-step-07-db";
+const NAME = flag(process.argv, "--name") ?? "learn-mcp-step-07-db";
+// One config per database, named after this step so steps never share one.
+if (!/^learn-mcp-step-07-(db|tenant-[a-z0-9]+)$/.test(NAME)) {
+  console.error(`--name must be learn-mcp-step-07-db or learn-mcp-step-07-tenant-<slug>, not ${NAME}.`);
+  process.exit(1);
+}
 const envFile = flag(process.argv, "--env-file") ?? ".dev.vars.step-07";
+// A tenant's config must come from that tenant's own file, and the shared
+// config from the shared one, so a mix-up can't point a company's binding at
+// another company's database.
+const slug = NAME.match(/^learn-mcp-step-07-tenant-([a-z0-9]+)$/)?.[1];
+if (slug ? envFile !== `.dev.vars.tenant-${slug}` : envFile.startsWith(".dev.vars.tenant-")) {
+  console.error(`--name ${NAME} and --env-file ${envFile} don't belong together.`);
+  process.exit(1);
+}
 const updateId = flag(process.argv, "--update");
 
 const saved = readEnvFile(envFile).CONNECTOR_DATABASE_URL;

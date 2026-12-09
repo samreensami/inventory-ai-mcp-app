@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MissingTenantError, hasScope, requireTenant, resolveTier, toAuthInfo } from "../../src/tenant/context";
+import { MissingTenantError, hasScope, requireTenant, toAuthInfo } from "../../src/tenant/context";
 import { type TestUser, addMember, callTool, createUser, postMcp, postTool, removeMember, tokenFor } from "../helpers";
 import { seedFixture } from "../sales-fixture";
 
@@ -31,7 +31,7 @@ function refusedForKey(body: { result?: { isError?: boolean; content?: { text: s
 
 describe("the tenant context reaches every handler", () => {
   it("requireTenant reads the context that index.ts attached", () => {
-    const tenant = { orgId: "org1", userId: "u1", role: "member" as const, tier: "shared" as const, requestId: crypto.randomUUID(), scopes: ["sales:read"] };
+    const tenant = { orgId: "org1", userId: "u1", role: "member" as const, tier: "shared" as const, databaseBinding: "HYPERDRIVE", requestId: crypto.randomUUID(), scopes: ["sales:read"] };
     const authInfo = toAuthInfo("token", "client", "http://localhost:8787/mcp", undefined, tenant);
     expect(requireTenant({ http: { authInfo } })).toEqual(tenant);
     expect(hasScope(tenant, "sales:read")).toBe(true);
@@ -41,16 +41,13 @@ describe("the tenant context reaches every handler", () => {
   it("requireTenant fails closed with no context, or a malformed one", () => {
     expect(() => requireTenant({})).toThrow(MissingTenantError);
     const bad = toAuthInfo("t", "c", "http://localhost:8787/mcp", undefined, {
-      orgId: "org1", userId: "u1", role: "member", tier: "shared", requestId: crypto.randomUUID(), scopes: [],
+      orgId: "org1", userId: "u1", role: "member", tier: "shared", databaseBinding: "HYPERDRIVE", requestId: crypto.randomUUID(), scopes: [],
     });
     // A tier the server doesn't know, or a company that is empty, is refused.
     expect(() => requireTenant({ http: { authInfo: { ...bad, extra: { tenant: { ...bad.extra!.tenant as object, tier: "platinum" } } } } })).toThrow(MissingTenantError);
     expect(() => requireTenant({ http: { authInfo: { ...bad, extra: { tenant: { ...bad.extra!.tenant as object, orgId: "" } } } } })).toThrow(MissingTenantError);
   });
 
-  it("puts every company on the shared tier until the tenants table exists (instruction 4)", async () => {
-    expect(await resolveTier("any-company")).toBe("shared");
-  });
 });
 
 describe("no tool accepts a company or user ID", () => {

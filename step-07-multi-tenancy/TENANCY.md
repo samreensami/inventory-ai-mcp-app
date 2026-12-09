@@ -1,6 +1,6 @@
 # TENANCY.md: multi-tenancy decision record (step 7)
 
-**Status:** Accepted on 2026-12-09, with the answers in section 13. Instruction 3 (the tenant context) is being built now. The test results section is filled in at instruction 7.
+**Status:** Accepted on 2026-12-09, with the answers in section 13. Instruction 3 (the tenant context) and instruction 4 (the tenants table, the router and Northwind's own database) are built and tested locally. Nothing is deployed yet. The test results section is filled in at instruction 7.
 **Date:** 2026-12-09
 **Decision owner:** me (Stockroom's FDE), with Claude as the drafting assistant.
 
@@ -74,12 +74,13 @@ What step 6 does **not** have:
 ## 4. The tenant context, resolved once per request
 
 ```ts
-// src/tenant/context.ts (planned)
+// src/tenant/context.ts
 interface TenantContext {
   orgId: string;          // the token's org_id claim, never tool input
   userId: string;         // the token's sub claim
   role: "admin" | "member"; // read fresh from D1 `member` on every request
   tier: "shared" | "enterprise"; // read from the `tenants` table on every request
+  databaseBinding: string; // the same row: HYPERDRIVE or HYPERDRIVE_TENANT_<SLUG>. Only forTenant() reads it
   requestId: string;      // crypto.randomUUID(), for logs and the envelope
   scopes: string[];       // the token's scopes (unchanged from step 6)
 }
@@ -90,10 +91,10 @@ interface TenantContext {
 1. `requireMcpAuth` verifies the token's signature, issuer, audience (`<BETTER_AUTH_URL>/mcp`), expiry and required scope. This is unchanged from step 6.
 2. `claimsSchema` parses `sub`, `org_id`, `azp`, `scope` and `exp`. A token without `org_id` is refused.
 3. `findRole(AUTH_DB, sub, org_id)` reads the current role from D1. If it returns `null`, the request gets a 401 with `membership revoked`, so a removed member loses access on the very next call. This is unchanged from step 6.
-4. **New:** `findTier(org_id)` reads the company's row from the `tenants` table in the shared database, inside a transaction whose `app.tenant_id` is that same `org_id`. RLS on `tenants` lets a company see only its own row. **A missing row fails closed:** the request gets a 503, "This company isn't set up yet". It never defaults to `shared`. If it did, a misconfigured enterprise company's writes would land in the shared database, which is a placement breach even if nobody else could read them.
+4. `findPlacement(org_id)` (in `src/db/tenant.ts`) reads the company's row from the `tenants` table in the shared database, inside a transaction whose `app.tenant_id` is that same `org_id`. RLS on `tenants` lets a company see only its own row. **A missing row fails closed:** the request gets a 503, "This company isn't set up on the server yet". So does a row whose binding this Worker doesn't have. It never defaults to `shared`. If it did, a misconfigured enterprise company's writes would land in the shared database, which is a placement breach even if nobody else could read them. If the shared database doesn't answer, the request gets a 503 too.
 5. The context is attached once, as `authInfo.extra.tenant`. Handlers read it only through `requireTenant(ctx)`, which replaces `requireIdentity`.
 
-**Built in stages.** Instruction 3 builds steps 1 to 3 and 5, and leaves step 4 as one function, `resolveTier(orgId)`, that returns `"shared"`. That is true today, because only one database exists, so no company can be routed wrongly. Instruction 4 replaces the body of that one function with the fail-closed `tenants` lookup above, at the same time as it adds the Northwind database. Nothing else has to change when it does.
+**Built in stages (done).** Instruction 3 built steps 1 to 3 and 5, with a temporary `resolveTier()` that returned `"shared"` while only one database existed. Instruction 4 replaced it with `findPlacement()` above and added `databaseBinding` to the context.
 
 **Fixed rules:**
 
@@ -108,26 +109,47 @@ interface TenantContext {
 **The data model.** Migration `0007_tenants.sql` runs in every database, because the migrations are the same everywhere. Only the shared database's copy has rows.
 
 ```sql
+-- db/migrations/0007_tenants.sql (abridged)
 CREATE TABLE tenants (
-  org_id           text PRIMARY KEY,
-  tier             text NOT NULL CHECK (tier IN ('shared', 'enterprise')),
-  database_binding text NOT NULL CHECK (database_binding ~ '^HYPERDRIVE(_TENANT_[A-Z0-9]+)?$'),
-  CHECK ((tier = 'shared') = (database_binding = 'HYPERDRIVE'))
+  org_id           text PRIMARY KEY CHECK (org_id <> ''),
+  tier             text NOT NULL DEFAULT 'shared' CHECK (tier IN ('shared', 'enterprise')),
+  database_binding text NOT NULL DEFAULT 'HYPERDRIVE' CHECK (database_binding ~ '^HYPERDRIVE(_TENANT_[A-Z0-9]+)?$'),
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT tier_matches_binding CHECK ((tier = 'shared') = (database_binding = 'HYPERDRIVE'))
 );
--- RLS on, FORCE ROW LEVEL SECURITY, policy USING org_id = current_setting('app.tenant_id', true).
--- The connector may SELECT, and INSERT only a shared row for its own company (WITH CHECK tier = 'shared').
--- It may not UPDATE or DELETE. Only the owner, through a script, can move a company to enterprise.
+-- RLS enabled and FORCED, with the same single tenant_isolation policy as every other company table.
+GRANT SELECT ON tenants TO stockroom_connector;
+GRANT INSERT (org_id) ON tenants TO stockroom_connector;  -- org_id ONLY: the defaults make the row shared
+-- Backfill: every company that already has data in this database is shared.
 ```
 
-**How the router works.**
+**Changed from the plan:** the connector's "shared rows only" rule is a **column grant**, not a second, restrictive policy. The connector may insert only `org_id`, so the defaults always make a new row shared, and it has no UPDATE or DELETE at all. This keeps the rule that every company table has exactly one policy, which `test/privileges.test.ts` checks.
 
-- `forTenant(ctx, fn)` keeps its signature. Inside, it asks `databaseFor(ctx)` which binding to use, then opens the connection on that binding instead of always using `env.HYPERDRIVE`.
-- `databaseFor` accepts only a binding name that matches the pattern above **and** exists on `env`. Anything else throws, so the router fails closed.
-- The rest of the transaction is unchanged in both tiers: `BEGIN`, `set_config('app.tenant_id', $1, true)`, the queries, then `COMMIT` or `ROLLBACK`.
+**How the router works** (`src/db/tenant.ts` and `src/db/client.ts`).
 
-**What tools see.** Tools still call `forTenant(ctx, db => ...)` and receive the same narrow `TenantDb`. No tool imports `env.HYPERDRIVE*`, `pg` or `withConnection`. Instruction 3 adds a test that fails the build if one does, and step 17 turns this into `ARCHITECTURE.md`.
+- `forTenant(ctx, fn)` keeps its signature. It opens the connection on `ctx.databaseBinding` instead of always using `env.HYPERDRIVE`.
+- `hyperdriveFor(binding)` accepts only a name that matches the pattern above **and** is a Hyperdrive binding this Worker really has. Anything else throws, so the router fails closed.
+- The transaction is the same in both tiers: `BEGIN`, `set_config('app.tenant_id', $1, true)`, `set_config('statement_timeout', '5s', true)`, the queries, then `COMMIT` or `ROLLBACK`.
+- Log lines start with `org:<orgId> request:<requestId>`, with the error message only.
 
-**Onboarding.** A Better Auth `afterCreateOrganization` hook inserts `(org_id, 'shared', 'HYPERDRIVE')` into the shared database through `forTenant` for the new company, so every new company has a row. Making a company enterprise is a deliberate, owner-run step: a git-ignored script that uses the owner connection string from a `.dev.vars.*` file and is never run by the Worker. It never moves existing data. Migrating an existing shared company's rows into a silo is a separate, one-off job, and out of scope for this step.
+**What tools see.** Tools still call `forTenant(ctx, db => ...)` and receive the same narrow `TenantDb`. `test/tenancy/boundaries.test.ts` reads every file in `src/tools/` and `src/sales/`, and fails if one imports `pg` or `../db/client`, uses `withConnection`, names a `HYPERDRIVE*` binding, or reads `databaseBinding` or `.tier`. Step 17 turns this into `ARCHITECTURE.md`.
+
+**Onboarding.** A Better Auth `afterCreateOrganization` hook (`src/auth/create-auth.ts`, wired in `src/auth/auth.ts`) calls `registerSharedTenant(orgId)`. That adds the company's row to the shared database as the connector, so every new company starts on the shared tier. If the insert fails, the company exists with no row and is refused with a 503 until someone runs `tenant:register` for it. That is the safe way round.
+
+**Making a company enterprise** is a deliberate, owner-run step:
+
+```powershell
+npm run tenant:register -- --org <company id> --tier enterprise --binding HYPERDRIVE_TENANT_NORTHWIND
+```
+
+The script refuses to:
+
+- use a binding that isn't in `wrangler.jsonc`;
+- write anywhere but the shared database;
+- move a company that already has data in the shared database;
+- move a company from one dedicated database to another.
+
+It never moves data. Migrating an existing shared company's rows into a silo is a separate, one-off job, and out of scope for this step.
 
 **Migrations across every tenant database.**
 
@@ -225,22 +247,52 @@ Claude never sees, prints or asks for a connection string, password or secret. I
 5. **Optional: a local dev branch.** If you made a `dev` branch, add its owner string to `.dev.vars.tenant-northwind-dev` the same way. For this one, the pooled host is fine.
 6. **Settings to leave alone:** don't turn on IP Allow, which would block Hyperdrive, and don't create extra roles. The migrations create `stockroom_connector` themselves.
 
-### What Claude then runs (instruction 4, after you say go)
+### What was run (instruction 4, 2026-12-10)
 
-All these scripts read only the file you name:
+Every script read only the file it was given. No connection string, password or secret was printed.
 
-1. **Branch check.** Compare endpoints only (`ep-…` IDs). `.dev.vars.tenant-northwind` must differ from `.dev.vars.step-07`, from `.dev.vars` and from step 6's files. Stop if any match.
-2. **Migrate:** `npm run db:migrate -- --env-file .dev.vars.tenant-northwind`. This applies 0001 to 0007, including the RLS policies and the connector role.
-3. **Connector password:** `npm run db:connector-password -- --env-file .dev.vars.tenant-northwind`. This writes `CONNECTOR_DATABASE_URL` into that file.
-4. **Hyperdrive config:** `npm run hyperdrive:create -- --env-file .dev.vars.tenant-northwind --name learn-mcp-step-07-tenant-northwind`. It runs with caching off and prints only the ID. Paste the ID into `wrangler.jsonc` as a second `hyperdrive` entry with binding `HYPERDRIVE_TENANT_NORTHWIND`.
-5. **Local dev:** add `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_NORTHWIND` to `.dev.vars`, written by the connector-password script from the dev file. `wrangler dev` then reaches the dev branch as the connector.
-6. **Register the tier:** `npm run tenant:make-enterprise -- --org <orgId from D1> --binding HYPERDRIVE_TENANT_NORTHWIND`. This is an owner-only script on the shared database, and it prints only the org ID and the tier.
-7. **Seed the company's demo sales:** `npm run db:seed -- --env-file .dev.vars.tenant-northwind`.
-8. **Run the tests:** `npm run typecheck` and `npm test`.
+1. **Branch check: passed.** These comparisons used only endpoint IDs, region labels and a same-or-different test of Postgres system identifiers:
+   - `.dev.vars.tenant-northwind` uses `ep-bold-leaf-biobbo6r`, on the direct host. That differs from the shared `step-07` branch, the shared dev branch and both of step 6's files.
+   - Its system identifier **differs** from the shared project's, so it really is a separate Neon project.
+   - Both projects are in AWS `ap-southeast-1` (Singapore), and both run Postgres 18.
+2. **Migrations:** `npm run db:migrate:all`:
+   - shared `step-07`: applied 0007 (1 applied, 6 skipped)
+   - Northwind: applied 0001 to 0007 (7 applied)
+
+   Then `npm run db:migrate:all -- --dev`: shared dev branch, applied 0007.
+3. **Connector password:** `npm run db:connector-password -- --env-file .dev.vars.tenant-northwind` wrote `CONNECTOR_DATABASE_URL` into that file. It was checked to use the `stockroom_connector` role on `ep-bold-leaf-biobbo6r`.
+4. **Hyperdrive config:** `npm run hyperdrive:create -- --env-file .dev.vars.tenant-northwind --name learn-mcp-step-07-tenant-northwind` created the config with caching off. Its ID, `a809b0a0610642318e9c7264852ba5b4`, is in `wrangler.jsonc` as binding `HYPERDRIVE_TENANT_NORTHWIND`.
+5. **Tests:** `npm run typecheck` and `npm test` both pass. They run against two local databases, with the second one standing in for Northwind's project.
+
+### Still to do, in order
+
+1. **Optional: local dev for Northwind.** In the Northwind project, create a `dev` branch and put its owner string in `.dev.vars.tenant-northwind-dev`. Then run `npm run db:migrate:all -- --dev`, followed by:
+
+   ```powershell
+   npm run db:connector-password -- --env-file .dev.vars.tenant-northwind-dev --local-binding HYPERDRIVE_TENANT_NORTHWIND
+   ```
+
+   **Until you do,** `npm run dev` stops and names the missing variable. `wrangler dev` needs a local connection string for every Hyperdrive binding.
+2. **Create the Northwind Retail company** on the deployed server: sign up as Northwind's first user, which creates the company in D1 on the shared tier. Then rename it to "Northwind Retail". Get its ID:
+
+   ```powershell
+   npx wrangler d1 execute learn-mcp-step-07-auth --remote --command "SELECT id, name FROM organization"
+   ```
+3. **Register its tier,** before it has any data:
+
+   ```powershell
+   npm run tenant:register -- --org <id> --tier enterprise --binding HYPERDRIVE_TENANT_NORTHWIND
+   ```
+4. **Seed its demo sales into its own database:**
+
+   ```powershell
+   npm run db:seed -- --org <id> --env-file .dev.vars.tenant-northwind
+   ```
 
 ### What you do afterwards
 
-- **Before deploying,** check the Hyperdrive config is listed with caching disabled, in the Cloudflare dashboard under **Hyperdrive**.
+- **Before deploying,** check that both Hyperdrive configs, `learn-mcp-step-07-db` and `learn-mcp-step-07-tenant-northwind`, are listed with caching disabled, in the Cloudflare dashboard under **Hyperdrive**.
+- **Demo rows in Northwind's project.** Migrations 0001 and 0004 load the fictional `demo-company` sample sales into every database, Northwind's included. The seed script copies them from there. Row-level security keeps them invisible to Northwind's users. Delete them as the owner if a client's silo must hold only its own rows.
 - **When step 7's grade is in,** delete the tenant project's old branches as `docs/costs-and-cleanup.md` describes. Delete the whole project only when you no longer need the enterprise demo.
 - **Pass the existing warning on.** The `db:connector-password` script warns that it can't clear `pg_stat_statements`, so the owner role may briefly see the `ALTER ROLE` text there. This applies to the new project as well.
 
@@ -252,6 +304,8 @@ All these scripts read only the file you name:
 - **Fairness.** Per-company rate limits are stored in step 7 but enforced only from step 11 (section 7).
 - **Moving a company between tiers.** Moving an existing shared company's data into a silo is not automated. A new enterprise company starts empty in its own database.
 - **Shared auth.** D1 holds every company's users and memberships. Isolation there is by `orgId` in every query, not by separate databases.
+- **One extra query per request.** The placement lookup reads the shared database on every `/mcp` request, including `tools/list`. If the shared database is down, every company is refused with a 503, Northwind included.
+- **Local dev needs a dev branch for every binding.** See step 1 of "Still to do" in section 10.
 - **Migration drift.** `db:migrate:all` can leave databases on different versions if one fails partway. Migrations must stay backward compatible for at least one deploy.
 
 ---

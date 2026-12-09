@@ -14,7 +14,9 @@
     "db:migrate": "node scripts/migrate.ts",
     "db:seed": "node scripts/seed-my-company.ts",
     "db:connector-password": "node scripts/connector-password.ts",
-    "hyperdrive:create": "node scripts/create-hyperdrive.ts"
+    "hyperdrive:create": "node scripts/create-hyperdrive.ts",
+    "db:migrate:all": "node scripts/migrate-all.ts",
+    "tenant:register": "node scripts/tenant-register.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",

@@ -14,6 +14,12 @@
 //                           reads for the HYPERDRIVE binding, so local runs
 //                           connect as the connector too, never as the owner.
 //
+//   --local-binding HYPERDRIVE_TENANT_<SLUG>
+//                           with a tenant's DEV file: also writes
+//                           CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<that binding>
+//                           into .dev.vars, so `npm run dev` reaches that
+//                           company's dev branch as the connector.
+//
 // Roles and passwords belong to each Neon branch, so run it once per branch.
 // Running it again replaces the password (update Hyperdrive afterwards with
 // `npm run hyperdrive:create -- --update <id>`).
@@ -39,6 +45,11 @@ function newPassword(): string {
 
 const envFile = flag(process.argv, "--env-file") ?? ".dev.vars";
 const localDev = process.argv.includes("--local-dev") || envFile === ".dev.vars";
+const localBinding = flag(process.argv, "--local-binding");
+if (localBinding !== undefined && (!/^HYPERDRIVE_TENANT_[A-Z0-9]+$/.test(localBinding) || !/^\.dev\.vars\.tenant-[a-z0-9]+-dev$/.test(envFile))) {
+  console.error("--local-binding takes HYPERDRIVE_TENANT_<SLUG>, with --env-file .dev.vars.tenant-<slug>-dev (a DEV branch, never production).");
+  process.exit(1);
+}
 const ownerUrl = readEnvFile(envFile).DATABASE_URL;
 if (!ownerUrl || ownerUrl.includes("replace-me")) {
   console.error(`DATABASE_URL (the owner's connection string) is missing from ${envFile}.`);
@@ -77,6 +88,11 @@ try {
   const values: Record<string, string> = { CONNECTOR_DATABASE_URL: connector.toString() };
   if (localDev) values.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = connector.toString();
   setEnvValues(envFile, values);
+  if (localBinding) {
+    const name = `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_${localBinding}`;
+    setEnvValues(".dev.vars", { [name]: connector.toString() });
+    console.log(`Saved ${name} in .dev.vars.`);
+  }
 
   // Prove the new password works, as the connector, before anything relies on it.
   const check = new pg.Client({ connectionString: connector.toString() });

@@ -21,10 +21,14 @@ async function withAdmin<T>(adminUrl: string, work: (client: pg.Client) => Promi
 }
 
 export default async function setup(): Promise<() => Promise<void>> {
-  const { adminUrl, url, name } = testDatabase();
+  const { adminUrl, url, name, tenant } = testDatabase();
 
   try {
-    await withAdmin(adminUrl, (admin) => admin.query(`CREATE DATABASE ${name}`));
+    await withAdmin(adminUrl, async (admin) => {
+      await admin.query(`CREATE DATABASE ${name}`);
+      // The enterprise tier's own database (Northwind's own Neon project, in production).
+      await admin.query(`CREATE DATABASE ${tenant.name}`);
+    });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(
@@ -33,20 +37,27 @@ export default async function setup(): Promise<() => Promise<void>> {
     );
   }
 
-  const client = new pg.Client({ connectionString: url });
-  client.on("error", (error) => console.error("test database connection error:", error.message));
-  await client.connect();
-  try {
-    await runMigrations(client, readMigrationFiles());
-    // 0005 creates the connector role without a password; give it the
-    // throwaway local one so the Worker under test can log in as it.
-    await client.query(`ALTER ROLE stockroom_connector WITH PASSWORD '${TEST_CONNECTOR_PASSWORD}'`);
-  } finally {
-    await client.end().catch(() => {});
+  // The SAME migrations on both databases, as `npm run db:migrate:all` does.
+  for (const databaseUrl of [url, tenant.url]) {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    client.on("error", (error) => console.error("test database connection error:", error.message));
+    await client.connect();
+    try {
+      await runMigrations(client, readMigrationFiles());
+      // 0005 creates the connector role without a password; give it the
+      // throwaway local one so the Worker under test can log in as it.
+      // (Roles belong to the whole local server, so both databases share it.)
+      await client.query(`ALTER ROLE stockroom_connector WITH PASSWORD '${TEST_CONNECTOR_PASSWORD}'`);
+    } finally {
+      await client.end().catch(() => {});
+    }
   }
 
-  // Teardown: drop the database even if connections are still open.
+  // Teardown: drop both databases even if connections are still open.
   return async () => {
-    await withAdmin(adminUrl, (admin) => admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`));
+    await withAdmin(adminUrl, async (admin) => {
+      await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+      await admin.query(`DROP DATABASE IF EXISTS ${tenant.name} WITH (FORCE)`);
+    });
   };
 }

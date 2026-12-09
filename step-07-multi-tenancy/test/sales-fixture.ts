@@ -1,4 +1,4 @@
-import { withOwner } from "./owner-db";
+import { type TestDb, withOwner } from "./owner-db";
 
 // A small company whose answers are worked out BY HAND below, so the tests
 // check the SQL against numbers a person calculated, not against whatever
@@ -56,8 +56,12 @@ const STATEMENTS = [
      ($1, 5, 'F-4', '2026-01-10', 'Gamma Mart', 'gamma@example.com', 'Quetta', 'Tea 1kg', 'Tea', '4', '50.00')`,
 ];
 
-/** Loads the fixture into one company, in one transaction, as the owner (outside row-level security). */
-export async function seedFixture(orgId: string): Promise<void> {
+/**
+ * Loads the fixture into one company, in one transaction, as the owner
+ * (outside row-level security), on the database that holds that company's
+ * data: the shared one, or the enterprise tier's own.
+ */
+export async function seedFixture(orgId: string, db: TestDb = "shared"): Promise<void> {
   await withOwner(async (client) => {
     await client.query("BEGIN");
     try {
@@ -67,5 +71,5 @@ export async function seedFixture(orgId: string): Promise<void> {
       await client.query("ROLLBACK");
       throw error;
     }
-  });
+  }, db);
 }

@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { registerSharedTenant } from "../db/tenant";
 import { type Auth, createAuth } from "./create-auth";
 
 // The Worker's Better Auth instance. It is built on the first request, not at
@@ -13,6 +14,8 @@ export function getAuth(): Auth {
     db: env.AUTH_DB,
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
+    // A new company goes on the shared tier (a row in the tenants table).
+    onCompanyCreated: registerSharedTenant,
   });
   return instance;
 }

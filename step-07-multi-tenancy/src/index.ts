@@ -7,7 +7,8 @@ import { claimsSchema } from "./auth/identity";
 import { findRole } from "./auth/memberships";
 import { consentPage, selectCompanyPage, signInPage } from "./auth/pages";
 import { createServer } from "./server";
-import { type TenantContext, resolveTier, toAuthInfo } from "./tenant/context";
+import { DatabaseUnavailableError, findPlacement } from "./db/tenant";
+import { type TenantContext, toAuthInfo } from "./tenant/context";
 
 // Created once, when the Worker starts. The handler keeps no request data:
 // on every request it calls the factory to build a fresh MCP server.
@@ -44,6 +45,18 @@ function noLongerMember(): Response {
   );
 }
 
+/**
+ * 503 when the company's data can't be reached: its database didn't answer,
+ * or the company has no placement in the tenants table. The token is fine,
+ * so this is not a 401: signing in again wouldn't help.
+ */
+function unavailable(message: string): Response {
+  return new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }), {
+    status: 503,
+    headers: { "content-type": "application/json", "retry-after": "30" },
+  });
+}
+
 function bearerToken(request: Request): string {
   const header = request.headers.get("authorization") ?? "";
   return header.replace(/^(Bearer|DPoP)\s+/i, "");
@@ -69,12 +82,29 @@ const protectMcp = () => requireMcpAuth(
     const role = await findRole(env.AUTH_DB, claims.data.sub, claims.data.org_id);
     if (role === null) return noLongerMember();
 
+    // Which database holds this company's data. No placement: refuse, never
+    // guess the shared database (TENANCY.md section 4).
+    const requestId = crypto.randomUUID();
+    let placement;
+    try {
+      placement = await findPlacement(claims.data.org_id, requestId);
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        return unavailable("The sales database did not respond. Try again in a moment.");
+      }
+      throw error;
+    }
+    if (placement === null) {
+      return unavailable("This company isn't set up on the server yet. Ask Stockroom support to finish setting it up.");
+    }
+
     const tenant: TenantContext = {
       orgId: claims.data.org_id,
       userId: claims.data.sub,
       role,
-      tier: await resolveTier(claims.data.org_id),
-      requestId: crypto.randomUUID(),
+      tier: placement.tier,
+      databaseBinding: placement.databaseBinding,
+      requestId,
       scopes: claims.data.scope.split(" ").filter(Boolean),
     };
     const authInfo = toAuthInfo(bearerToken(request), claims.data.azp, RESOURCE, claims.data.exp, tenant);

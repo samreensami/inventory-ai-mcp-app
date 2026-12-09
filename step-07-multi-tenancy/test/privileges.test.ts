@@ -44,6 +44,7 @@ describe("the Worker's database role", () => {
       "staging.products_2nf",
       "staging.order_lines_2nf",
       "schema_migrations",
+      "tenants",
     ];
     const kinds = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"];
     const rows = await ownerSql<{ table: string; privilege: string }>(
@@ -62,6 +63,9 @@ describe("the Worker's database role", () => {
       "orders SELECT",
       "products SELECT",
       "staging.flat_sales SELECT",
+      // Step 7: its own company's placement. (Its INSERT is on org_id only,
+      // a column grant, so has_table_privilege doesn't list it: see test/tenancy/router.test.ts.)
+      "tenants SELECT",
     ]);
   });
 
@@ -89,7 +93,7 @@ describe("row-level security", () => {
     const tables = await ownerSql<{ table: string; enabled: boolean; forced: boolean }>(
       `SELECT "table", enabled, forced FROM (${COMPANY_TABLES}) t ORDER BY 1`,
     );
-    expect(tables.length).toBe(10);
+    expect(tables.length).toBe(11); // 10 from step 6, plus tenants (step 7)
     expect(tables.filter((t) => !t.enabled || !t.forced).map((t) => t.table)).toEqual([]);
   });
 

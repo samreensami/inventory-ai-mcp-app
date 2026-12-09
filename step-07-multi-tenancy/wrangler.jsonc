@@ -24,6 +24,16 @@
       "binding": "HYPERDRIVE",
       // learn-mcp-step-07-db, for the step-07 branch (step 6 keeps its own config).
       "id": "680ecde3fd044ff49cfc8b63e2c495d4"
+    },
+    {
+      // Northwind Retail, the enterprise tier: its OWN Neon project
+      // (stockroom-tenant-northwind, branch step-07) as stockroom_connector,
+      // caching off. The tenant router (src/db/tenant.ts) sends Northwind's
+      // queries here because its row in the tenants table names this binding.
+      // Locally: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_NORTHWIND.
+      "binding": "HYPERDRIVE_TENANT_NORTHWIND",
+      // learn-mcp-step-07-tenant-northwind
+      "id": "a809b0a0610642318e9c7264852ba5b4"
     }
   ],
 

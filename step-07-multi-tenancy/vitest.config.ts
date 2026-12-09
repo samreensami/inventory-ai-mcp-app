@@ -10,11 +10,13 @@ export default defineConfig(async () => {
   const migrations = await readD1Migrations("./migrations");
   // The Postgres database this run owns: test/global-setup.ts creates it,
   // migrates it and drops it at the end. Never your Neon branches.
-  const { url, connectorUrl } = testDatabase();
-  // The Worker's HYPERDRIVE binding, in tests: straight to this run's
-  // database, as the connector role, exactly like `wrangler dev`. Set here
+  const { url, connectorUrl, tenant } = testDatabase();
+  // The Worker's HYPERDRIVE bindings, in tests: straight to this run's
+  // databases, as the connector role, exactly like `wrangler dev`. Set here
   // so a value in your shell or .dev.vars can never point tests at Neon.
   process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = connectorUrl;
+  // Northwind's binding goes to the run's second database, standing in for its own Neon project.
+  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_NORTHWIND = tenant.connectorUrl;
 
   return {
     plugins: [
@@ -31,6 +33,8 @@ export default defineConfig(async () => {
             // the tools' SQL with row-level security switched off). The
             // Worker itself never uses it: it only has HYPERDRIVE.
             TEST_OWNER_DATABASE_URL: url,
+            // The same, on the enterprise tier's database (Northwind's stand-in).
+            TEST_OWNER_TENANT_DATABASE_URL: tenant.url,
             // The Postgres migration files, for the runner's own tests.
             // (Copied into plain objects, the JSON shape a binding must have.)
             TEST_PG_MIGRATIONS: readMigrationFiles().map((m): Record<string, string> => ({ name: m.name, sql: m.sql })),

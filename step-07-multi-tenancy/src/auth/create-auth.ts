@@ -29,12 +29,18 @@ export interface AuthConfig {
   /** The Worker's public origin, e.g. https://learn-mcp-step-07.<you>.workers.dev */
   baseURL: string;
   secret: string;
+  /**
+   * Runs after Better Auth creates a company: the Worker passes one that puts
+   * it on the shared tier (src/auth/auth.ts). Optional, because Better Auth's
+   * CLI loads this file in Node, where there is no database binding.
+   */
+  onCompanyCreated?: (orgId: string) => Promise<void>;
 }
 
 /** At least 32 characters: the secret encrypts the JWT signing keys and signs every session and OAuth query. */
 export const MIN_SECRET_LENGTH = 32;
 
-export function createAuth({ db, baseURL, secret }: AuthConfig) {
+export function createAuth({ db, baseURL, secret, onCompanyCreated }: AuthConfig) {
   // Fail closed. Without this check, a missing secret (forgot `wrangler secret
   // put`) or the placeholder from .dev.vars.example would start the server
   // with a guessable key.
@@ -84,7 +90,26 @@ export function createAuth({ db, baseURL, secret }: AuthConfig) {
 
       // Companies (tenants), members and roles. The creator is the admin;
       // people invited later join as members.
-      organization({ creatorRole: "admin" }),
+      organization({
+        creatorRole: "admin",
+        organizationHooks: {
+          // Every new company starts on the shared tier (TENANCY.md section 5).
+          // If this fails the company still exists, with no placement, so its
+          // requests are refused with a 503 until `npm run tenant:register`
+          // fixes it. That is the safe way round: never a guessed database.
+          afterCreateOrganization: async ({ organization }) => {
+            if (!onCompanyCreated) return;
+            try {
+              await onCompanyCreated(organization.id);
+            } catch (error) {
+              console.error(
+                `org:${organization.id} could not record the new company's tier:`,
+                error instanceof Error ? error.message : String(error),
+              );
+            }
+          },
+        },
+      }),
 
       // The OAuth authorization server for MCP. It is built on Better Auth's
       // OAuth provider plugin, so we don't add oauthProvider() as well.

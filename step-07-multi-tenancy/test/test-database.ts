@@ -26,6 +26,11 @@ export interface TestDatabase {
   /** The run's own database, as stockroom_connector: what the Worker connects as. */
   connectorUrl: string;
   name: string;
+  /**
+   * A second database for the enterprise tier: it stands in for Northwind's
+   * own Neon project, behind the HYPERDRIVE_TENANT_NORTHWIND binding.
+   */
+  tenant: { url: string; connectorUrl: string; name: string };
 }
 
 export function testDatabase(): TestDatabase {
@@ -48,5 +53,15 @@ export function testDatabase(): TestDatabase {
   const connector = new URL(url);
   connector.username = "stockroom_connector";
   connector.password = TEST_CONNECTOR_PASSWORD;
-  return { adminUrl, url: url.toString(), connectorUrl: connector.toString(), name };
+  const tenantUrl = new URL(url);
+  tenantUrl.pathname = `/${name}_northwind`;
+  const tenantConnector = new URL(connector);
+  tenantConnector.pathname = tenantUrl.pathname;
+  return {
+    adminUrl,
+    url: url.toString(),
+    connectorUrl: connector.toString(),
+    name,
+    tenant: { url: tenantUrl.toString(), connectorUrl: tenantConnector.toString(), name: `${name}_northwind` },
+  };
 }

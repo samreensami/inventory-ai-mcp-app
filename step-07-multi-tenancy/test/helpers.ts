@@ -17,6 +17,8 @@ export interface TestUser {
   email: string;
   /** The personal company created on sign-up. */
   orgId: string;
+  /** Where that company's data lives: a new company is always on the shared tier. */
+  databaseBinding: string;
 }
 
 let counter = 0;
@@ -28,7 +30,7 @@ export async function createUser(name = "Test user"): Promise<TestUser> {
   });
   const memberships = await listMemberships(env.AUTH_DB, user.id);
   if (memberships.length !== 1) throw new Error("expected exactly one personal company after sign-up");
-  return { userId: user.id, email, orgId: memberships[0]!.orgId };
+  return { userId: user.id, email, orgId: memberships[0]!.orgId, databaseBinding: "HYPERDRIVE" };
 }
 
 /** Adds an existing user to another company with a role, as an admin would. */

@@ -10,9 +10,12 @@ import { z } from "zod";
 //   orgId     the verified token's org_id claim, chosen when the user connected
 //   userId    the verified token's sub claim
 //   role      the member table in D1, read fresh on THIS request
-//   tier      resolveTier(orgId) below
-//   requestId a new random ID per request, for logs and the tenant envelope
-//   scopes    the verified token's scope claim
+//   tier             the tenants table in the shared database (findPlacement)
+//   databaseBinding  the same row: the Hyperdrive binding for this company's
+//                    data. Only forTenant() uses it; tools just pass the
+//                    whole context along and never look at it.
+//   requestId        a new random ID per request, for logs and the tenant envelope
+//   scopes           the verified token's scope claim
 // Never from tool input: no tool takes a company or user ID.
 
 export const TIERS = ["shared", "enterprise"] as const;
@@ -23,25 +26,13 @@ export const tenantContextSchema = z.object({
   userId: z.string().min(1),
   role: z.enum(["admin", "member"]),
   tier: z.enum(TIERS),
+  databaseBinding: z.string().regex(/^HYPERDRIVE(_TENANT_[A-Z0-9]+)?$/),
   requestId: z.uuid(),
   scopes: z.array(z.string()),
 });
 
 export type TenantContext = z.infer<typeof tenantContextSchema>;
 
-/**
- * The company's isolation tier.
- *
- * Instruction 3 of step 7: there is only ONE business database so far, so
- * every company is on the shared tier and nothing can be routed wrongly.
- * Instruction 4 replaces this body (and only this body) with a lookup in the
- * `tenants` table that FAILS CLOSED when a company has no row: it never
- * defaults to "shared", or an enterprise company's writes could land in the
- * shared database. Async already, so callers won't change then.
- */
-export async function resolveTier(_orgId: string): Promise<Tier> {
-  return "shared";
-}
 
 /** Thrown when a handler runs without a tenant context. src/index.ts never lets that happen. */
 export class MissingTenantError extends Error {
