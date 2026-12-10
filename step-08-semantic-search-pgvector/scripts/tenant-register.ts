@@ -8,15 +8,15 @@
 // deliberate step a person takes, with the owner role, here.
 //
 // It refuses to:
-//   * use a binding that isn't in wrangler.jsonc (the Worker would refuse it too);
+//   * use a binding that isn't in cloudflare.config.ts (the Worker would refuse it too);
 //   * move a company whose data is already in another database: moving the
 //     data is a separate, one-off job, and a move without it would make the
 //     company's data look gone.
 // It prints the company ID and tier only.
-import { readFileSync } from "node:fs";
 import pg from "pg";
 import { flag } from "./env-file.ts";
 import { databaseUrl } from "./load-env.ts";
+import { hyperdriveBindings } from "./worker-config.ts";
 
 const org = flag(process.argv, "--org");
 const tier = flag(process.argv, "--tier");
@@ -35,10 +35,9 @@ if (envFile.startsWith(".dev.vars.tenant-")) fail("--env-file must be the SHARED
 if (!binding || (tier === "enterprise" && !/^HYPERDRIVE_TENANT_[A-Z0-9]+$/.test(binding))) {
   fail("An enterprise company needs --binding HYPERDRIVE_TENANT_<SLUG>.");
 }
-// The binding must exist in this step's wrangler.jsonc, or every request would be refused.
-const wranglerConfig = readFileSync("wrangler.jsonc", "utf8");
-if (!new RegExp(`"binding"\\s*:\\s*"${binding}"`).test(wranglerConfig)) {
-  fail(`wrangler.jsonc has no Hyperdrive binding named ${binding}. Add it (with its config ID) first.`);
+// The binding must exist in this step's cloudflare.config.ts, or every request would be refused.
+if (!hyperdriveBindings().includes(binding)) {
+  fail(`cloudflare.config.ts has no Hyperdrive binding named ${binding}. Add it (with its config ID) first.`);
 }
 
 const { url } = databaseUrl(["--env-file", envFile]);

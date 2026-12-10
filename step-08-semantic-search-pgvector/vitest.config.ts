@@ -4,7 +4,7 @@ import { readMigrationFiles } from "./scripts/load-env.ts";
 import { testDatabase } from "./test/test-database.ts";
 
 // Runs the tests inside the real Workers runtime (workerd, via Miniflare),
-// using the same wrangler.jsonc as `wrangler dev` and `wrangler deploy`.
+// using the same cloudflare.config.ts as `cf dev` and `cf deploy`.
 export default defineConfig(async () => {
   // Better Auth's D1 schema, applied to the tests' own empty D1 in test/setup.ts.
   const migrations = await readD1Migrations("./migrations");
@@ -12,7 +12,7 @@ export default defineConfig(async () => {
   // migrates it and drops it at the end. Never your Neon branches.
   const { url, connectorUrl, tenant } = testDatabase();
   // The Worker's HYPERDRIVE bindings, in tests: straight to this run's
-  // databases, as the connector role, exactly like `wrangler dev`. Set here
+  // databases, as the connector role, exactly like `cf dev`. Set here
   // so a value in your shell or .dev.vars can never point tests at Neon.
   process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = connectorUrl;
   // Northwind's binding goes to the run's second database, standing in for its own Neon project.
@@ -21,7 +21,8 @@ export default defineConfig(async () => {
   return {
     plugins: [
       cloudflareTest({
-        wrangler: { configPath: "./wrangler.jsonc" },
+        // Read cloudflare.config.ts (evaluated in mode "test").
+        config: true,
         miniflare: {
           // Test-only values, so tests never depend on your .dev.vars.
           bindings: {

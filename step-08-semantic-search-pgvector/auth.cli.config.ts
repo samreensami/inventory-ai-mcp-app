@@ -1,6 +1,6 @@
 // Used ONLY by Better Auth's CLI to write the D1 schema migration:
 //   npm run auth:generate
-// The CLI runs in Node, where there is no D1 binding (and Wrangler's platform
+// The CLI runs in Node, where there is no D1 binding (and the Workers platform
 // proxy doesn't load inside the CLI), so we hand it an EMPTY in-memory SQLite
 // database. D1 is SQLite too, so the CLI compares the plugins' tables with an
 // empty database and writes the full CREATE TABLE script we apply to D1.

@@ -1,17 +1,21 @@
+// Run these in YOUR OWN terminal, not through Claude: the request holds a password.
 // npm run hyperdrive:create                      -> creates learn-mcp-step-08-db (the shared database)
 // npm run hyperdrive:create -- --env-file .dev.vars.tenant-northwind --name learn-mcp-step-08-tenant-northwind
 //                                                 -> an enterprise company's own database
 // npm run hyperdrive:create -- --update <id>     -> after a new connector password
+// Add --dry-run to any of them to see the request (password redacted) without sending it.
 //
 // Creates (or updates) the Hyperdrive config for the production branch, with
 // query caching OFF, from CONNECTOR_DATABASE_URL in .dev.vars.step-08 (written
 // by connector-password.ts). It prints only the config's ID, which isn't a
-// secret: put it in wrangler.jsonc.
+// secret: put it in cloudflare.config.ts.
 //
-// Wrangler takes the connection string only as an argument, so this runs
-// Wrangler directly (no shell): the string never reaches your shell history
-// or this script's output. It is visible to other programs on your computer
-// for the few seconds the command runs.
+// cf sets caching off only through the raw request (--body), so this builds
+// that request from the saved string and runs cf directly (no shell): the
+// password never reaches your shell history, a file, or this script's output.
+// It is visible to other programs on your computer for the few seconds the
+// command runs. (docs/cloudflare-cli-with-your-agent.md, Hyperdrive section,
+// has the by-hand version with hyperdrive.json.)
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { flag, readEnvFile } from "./env-file.ts";
@@ -32,6 +36,11 @@ if (slug ? envFile !== `.dev.vars.tenant-${slug}` : envFile.startsWith(".dev.var
   process.exit(1);
 }
 const updateId = flag(process.argv, "--update");
+if (updateId !== undefined && !/^[0-9a-f]{32}$/.test(updateId)) {
+  console.error("--update takes the config's 32-character ID.");
+  process.exit(1);
+}
+const dryRun = process.argv.includes("--dry-run");
 
 const saved = readEnvFile(envFile).CONNECTOR_DATABASE_URL;
 if (!saved) {
@@ -51,23 +60,40 @@ if (endpoint?.endsWith("-pooler")) {
   parsed.hostname = [endpoint.slice(0, -"-pooler".length), ...domain].join(".");
   console.log("Using Neon's direct host (the saved string had the pooled -pooler host).");
 }
-const url = parsed.toString();
+const password = decodeURIComponent(parsed.password);
 
-const args = updateId
-  ? ["hyperdrive", "update", updateId, `--connection-string=${url}`, "--caching-disabled"]
-  : ["hyperdrive", "create", NAME, `--connection-string=${url}`, "--caching-disabled"];
-const wrangler = join(import.meta.dirname, "..", "node_modules", "wrangler", "bin", "wrangler.js");
-const run = spawnSync(process.execPath, [wrangler, ...args], { encoding: "utf8" });
+// The Hyperdrive API's request body. The name is kept on an update too.
+const body = JSON.stringify({
+  name: NAME,
+  origin: {
+    scheme: "postgres",
+    host: parsed.hostname,
+    port: Number(parsed.port || 5432),
+    database: decodeURIComponent(parsed.pathname.slice(1)),
+    user: decodeURIComponent(parsed.username),
+    password,
+  },
+  caching: { disabled: true },
+});
 
-// Hide the string and the password in anything Wrangler printed.
+const args = updateId ? ["hyperdrive", "edit", updateId, "--body", body] : ["hyperdrive", "create", "--body", body];
+if (dryRun) args.push("--dry-run");
+const cf = join(import.meta.dirname, "..", "node_modules", "cf", "bin", "cf");
+const run = spawnSync(process.execPath, [cf, ...args], { encoding: "utf8" });
+
+// Hide the string and the password in anything cf printed.
 const hide = (text: string) =>
-  [url, saved, decodeURIComponent(parsed.password), parsed.password].reduce((t, secret) => t.replaceAll(secret, "<hidden>"), text);
+  [saved, parsed.toString(), password, parsed.password].reduce((t, secret) => (secret ? t.replaceAll(secret, "<hidden>") : t), text);
 const output = hide(`${run.stdout ?? ""}\n${run.stderr ?? ""}`);
 
 if (run.status !== 0) {
-  console.error(`wrangler hyperdrive ${updateId ? "update" : "create"} failed:\n${output}`);
+  console.error(`cf hyperdrive ${updateId ? "edit" : "create"} failed:\n${output}`);
   process.exit(1);
 }
-const id = updateId ?? output.match(/\b([0-9a-f]{32})\b/)?.[1];
+if (dryRun) {
+  console.log(output);
+  process.exit(0);
+}
+const id = updateId ?? output.match(/"id"\s*:\s*"([0-9a-f]{32})"/)?.[1];
 console.log(updateId ? `Updated Hyperdrive config ${updateId}, caching off.` : `Created Hyperdrive config ${NAME}, caching off.`);
-console.log(id ? `ID: ${id}` : `Couldn't find the ID in Wrangler's output:\n${output}`);
+console.log(id ? `ID: ${id}` : "Couldn't find the ID in cf's output. Run `npx cf hyperdrive list` to find it.");

@@ -10,7 +10,7 @@
 //                           connector's name and password. create-hyperdrive
 //                           reads it from .dev.vars.step-08.
 //   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE (with --local-dev)
-//                           the same string, under the name `wrangler dev`
+//                           the same string, under the name `cf dev`
 //                           reads for the HYPERDRIVE binding, so local runs
 //                           connect as the connector too, never as the owner.
 //

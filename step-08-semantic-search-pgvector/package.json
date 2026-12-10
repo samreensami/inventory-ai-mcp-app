@@ -5,12 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.ts",
-    "typecheck": "wrangler types && tsc",
+    "typecheck": "cf workers types && tsc",
     "test": "vitest run",
-    "deploy": "wrangler deploy",
+    "deploy": "cf deploy",
     "auth:generate": "auth generate --config auth.cli.config.ts --output migrations/0001_better_auth.sql",
-    "auth:migrate:local": "wrangler d1 migrations apply learn-mcp-step-08-auth --local",
-    "auth:migrate:remote": "wrangler d1 migrations apply learn-mcp-step-08-auth --remote",
+    "auth:migrate:local": "cf d1 migrations apply 9f2e0ad0-d929-4a7e-bac8-6cb919ab4beb --local --dir migrations",
+    "auth:migrate:remote": "cf d1 migrations apply 9f2e0ad0-d929-4a7e-bac8-6cb919ab4beb --dir migrations",
     "db:migrate": "node scripts/migrate.ts",
     "db:seed": "node scripts/seed-my-company.ts",
     "db:connector-password": "node scripts/connector-password.ts",
@@ -31,13 +31,14 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "1.10.1",
+    "@cloudflare/vite-plugin": "2.0.3",
+    "@cloudflare/vitest-plugin": "1.11.3",
     "@types/node": "26.6.11",
     "@types/pg": "8.23.1",
     "auth": "1.7.29",
     "cf": "1.1.0",
     "typescript": "7.0.2",
-    "vitest": "5.1.2",
-    "wrangler": "4.169.1"
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
   }
 }

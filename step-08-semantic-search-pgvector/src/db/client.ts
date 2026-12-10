@@ -20,7 +20,7 @@ function isHyperdrive(value: unknown): value is Hyperdrive {
  * The tenant router's last check: turns a binding NAME into the binding, or
  * refuses. Only a name of the right shape that this Worker really has: a
  * typo in the tenants table, or a binding that was removed from
- * wrangler.jsonc, fails closed instead of falling back to another database.
+ * cloudflare.config.ts, fails closed instead of falling back to another database.
  */
 export function hyperdriveFor(binding: string): Hyperdrive {
   if (!DATABASE_BINDING_PATTERN.test(binding)) throw new Error(`"${binding}" is not a database binding name.`);

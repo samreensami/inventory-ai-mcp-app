@@ -3,7 +3,7 @@
 // Copies the demo company's sample sales (loaded by the migrations under
 // org_id 'demo-company') into YOUR company, so your signed-in account sees
 // data. Find your company's ID in this step's D1 auth database:
-//   npx wrangler d1 execute learn-mcp-step-08-auth --remote --command "SELECT id, name FROM organization"
+//   npx cf d1 raw 9f2e0ad0-d929-4a7e-bac8-6cb919ab4beb --sql "SELECT id, name FROM organization"   (learn-mcp-step-08-auth, remote)
 //
 // It copies by business identifiers (email, product name, order number),
 // because the numeric IDs are new in each company. It runs in one

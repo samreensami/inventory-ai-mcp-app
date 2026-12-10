@@ -41,13 +41,13 @@ export interface AuthConfig {
 export const MIN_SECRET_LENGTH = 32;
 
 export function createAuth({ db, baseURL, secret, onCompanyCreated }: AuthConfig) {
-  // Fail closed. Without this check, a missing secret (forgot `wrangler secret
-  // put`) or the placeholder from .dev.vars.example would start the server
+  // Fail closed. Without this check, a missing secret (forgot `cf workers secrets
+  // update`) or the placeholder from .dev.vars.example would start the server
   // with a guessable key.
   if (!secret || secret.length < MIN_SECRET_LENGTH || secret === "replace-me") {
     throw new Error(
       `BETTER_AUTH_SECRET is missing or too short (needs ${MIN_SECRET_LENGTH}+ random characters). ` +
-        "Set it with `npx wrangler secret put BETTER_AUTH_SECRET`, or in .dev.vars for local work.",
+        "Set it with `npx cf workers secrets update BETTER_AUTH_SECRET`, or in .dev.vars for local work.",
     );
   }
   const resource = `${baseURL}${MCP_PATH}`;

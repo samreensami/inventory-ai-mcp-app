@@ -150,7 +150,7 @@ npm run tenant:register -- --org <company id> --tier enterprise --binding HYPERD
 
 The script refuses to:
 
-- use a binding that isn't in `wrangler.jsonc`;
+- use a binding that isn't in `cloudflare.config.ts`;
 - write anywhere but the shared database;
 - move a company that already has data in the shared database;
 - move a company from one dedicated database to another.
@@ -249,7 +249,7 @@ Claude never sees, prints or asks for a connection string, password or secret. I
    - **Postgres version:** the same as your shared project (see the shared project's **Settings**).
    - **Region:** **AWS Asia Pacific (Singapore)**, the same region as the shared project (decided).
    - **Plan:** Neon Free. A separate project is within the plan, so this is a true silo with its own compute.
-3. **Create the step branch.** In the new project, on **Branches**, create `step-08` from `main`. This follows the one-branch-per-step rule, so a later step's migrations never break the version being graded. Optionally, also create a `dev` branch for local `wrangler dev`.
+3. **Create the step branch.** In the new project, on **Branches**, create `step-08` from `main`. This follows the one-branch-per-step rule, so a later step's migrations never break the version being graded. Optionally, also create a `dev` branch for local `npm run dev`.
 4. **Copy the owner connection string.** For the `step-08` branch, open **Connect**, choose the **owner role** (`neondb_owner` by default) and turn **Connection pooling OFF** to get the direct host. Paste it into a new file in `step-08-multi-tenancy/`:
    ```
    .dev.vars.tenant-northwind
@@ -273,7 +273,7 @@ Every script read only the file it was given. No connection string, password or 
 
    Then `npm run db:migrate:all -- --dev`: shared dev branch, applied 0007.
 3. **Connector password:** `npm run db:connector-password -- --env-file .dev.vars.tenant-northwind` wrote `CONNECTOR_DATABASE_URL` into that file. It was checked to use the `stockroom_connector` role on `ep-bold-leaf-biobbo6r`.
-4. **Hyperdrive config:** `npm run hyperdrive:create -- --env-file .dev.vars.tenant-northwind --name learn-mcp-step-08-tenant-northwind` created the config with caching off. In step 7 its ID went in `wrangler.jsonc`; step 8 has its own config, with its ID in the Worker config, as binding `HYPERDRIVE_TENANT_NORTHWIND`.
+4. **Hyperdrive config:** `npm run hyperdrive:create -- --env-file .dev.vars.tenant-northwind --name learn-mcp-step-08-tenant-northwind` created the config with caching off. In step 7 its ID went in `wrangler.jsonc`; step 8 has its own config, with its ID in `cloudflare.config.ts`, as binding `HYPERDRIVE_TENANT_NORTHWIND`.
 5. **Tests:** `npm run typecheck` and `npm test` both pass. They run against two local databases, with the second one standing in for Northwind's project.
 
 ### Still to do, in order
@@ -284,11 +284,11 @@ Every script read only the file it was given. No connection string, password or 
    npm run db:connector-password -- --env-file .dev.vars.tenant-northwind-dev --local-binding HYPERDRIVE_TENANT_NORTHWIND
    ```
 
-   **Until you do,** `npm run dev` stops and names the missing variable. `wrangler dev` needs a local connection string for every Hyperdrive binding.
+   **Until you do,** `npm run dev` stops and names the missing variable. `cf dev` needs a local connection string for every Hyperdrive binding.
 2. **Create the Northwind Retail company** on the deployed server: sign up as Northwind's first user, which creates the company in D1 on the shared tier. Then rename it to "Northwind Retail". Get its ID:
 
    ```powershell
-   npx wrangler d1 execute learn-mcp-step-08-auth --remote --command "SELECT id, name FROM organization"
+   npx cf d1 raw 9f2e0ad0-d929-4a7e-bac8-6cb919ab4beb --sql "SELECT id, name FROM organization"   (learn-mcp-step-08-auth, remote)
    ```
 3. **Register its tier,** before it has any data:
 
@@ -304,7 +304,7 @@ Every script read only the file it was given. No connection string, password or 
 5. **To let someone accept an invitation** (section 11): confirm out of band that they own the address, then mark it verified. Type the address yourself, in single quotes.
 
    ```powershell
-   npx wrangler d1 execute learn-mcp-step-08-auth --remote --command "UPDATE ""user"" SET ""emailVerified"" = 1 WHERE email = 'person@example.com'"
+   npx cf d1 raw 9f2e0ad0-d929-4a7e-bac8-6cb919ab4beb --sql "UPDATE \"user\" SET \"emailVerified\" = 1 WHERE email = 'person@example.com'"
    ```
 
 ### What you do afterwards

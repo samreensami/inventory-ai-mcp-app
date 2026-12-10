@@ -125,7 +125,7 @@ const AUTH_DISCOVERY_PATHS = new Set([
 ]);
 
 // The Worker entry point. It is an object with fetch(), not the handler itself,
-// because Wrangler treats a default-exported function as a different kind of entry point.
+// because the Workers build tools treat a default-exported function as a different kind of entry point.
 export default {
   async fetch(request): Promise<Response> {
     const { pathname } = new URL(request.url);
