@@ -7,7 +7,9 @@
 - **Instruction 6** (optional SSO): skipped.
 - **Instruction 7:** the cross-tenant suite; results in section 12.
 
-Nothing is deployed yet.
+**Deployed** on 2026-12-10 as `learn-mcp-step-07` (version `691df4de`, compatibility date 2026-12-04) at https://learn-mcp-step-07.techbitz-ai-solutions.workers.dev/mcp. Smoke-tested: `/mcp` without a token gives 401 with resource metadata, the discovery documents load, and the sign-in and invitation pages are served.
+
+**Northwind Retail set up on 2026-12-10:** its first user signed up, the company was renamed, registered as enterprise on `HYPERDRIVE_TENANT_NORTHWIND`, and seeded into its own project. Checked: its `tenants` row in the shared `step-07` branch says enterprise. The shared branch holds 0 of its orders and its own project holds 140, which is also what `describe_schema` returns through the deployed server. Testing in Claude and ChatGPT with a second company (instruction 8) is still to do by hand.
 **Date:** 2026-12-09
 **Decision owner:** me (Stockroom's FDE), with Claude as the drafting assistant.
 
