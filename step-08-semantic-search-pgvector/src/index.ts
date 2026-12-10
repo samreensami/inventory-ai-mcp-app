@@ -1,0 +1,163 @@
+import { requireMcpAuth } from "@better-auth/mcp";
+import { createMcpHandler } from "agents/mcp/server";
+import { env } from "cloudflare:workers";
+import { getAuth } from "./auth/auth";
+import { MCP_PATH, REQUIRED_SCOPES, SCOPES } from "./auth/create-auth";
+import { claimsSchema } from "./auth/identity";
+import { findRole } from "./auth/memberships";
+import { acceptInvitationPage, consentPage, selectCompanyPage, signInPage } from "./auth/pages";
+import { createServer } from "./server";
+import { DatabaseUnavailableError, findPlacement } from "./db/tenant";
+import { type TenantContext, toAuthInfo } from "./tenant/context";
+
+// Created once, when the Worker starts. The handler keeps no request data:
+// on every request it calls the factory to build a fresh MCP server.
+// We pass a factory, never a server we built ahead of time.
+//
+// corsOptions: false — no Access-Control-Allow-Origin on /mcp. Claude and
+// ChatGPT call the server from their own backends, not from a web page, so
+// no browser page needs to read our answers. The handler still refuses
+// requests that carry a foreign browser Origin (DNS-rebinding protection).
+const mcpHandler = createMcpHandler(() => createServer(), { route: MCP_PATH, corsOptions: false });
+
+const RESOURCE = `${env.BETTER_AUTH_URL}${MCP_PATH}`;
+const RESOURCE_METADATA_URL = `${env.BETTER_AUTH_URL}/.well-known/oauth-protected-resource${MCP_PATH}`;
+
+/**
+ * 401 for a token that is valid but no longer good for anything: the user has
+ * left the company it was issued for. The header sends the client back to
+ * sign in (and pick a company) again.
+ */
+function noLongerMember(): Response {
+  return new Response(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      error: { code: -32000, message: "You are no longer a member of this company. Reconnect to sign in again." },
+      id: null,
+    }),
+    {
+      status: 401,
+      headers: {
+        "content-type": "application/json",
+        "www-authenticate": `Bearer error="invalid_token", error_description="membership revoked", resource_metadata="${RESOURCE_METADATA_URL}"`,
+      },
+    },
+  );
+}
+
+/**
+ * 503 when the company's data can't be reached: its database didn't answer,
+ * or the company has no placement in the tenants table. The token is fine,
+ * so this is not a 401: signing in again wouldn't help.
+ */
+function unavailable(message: string): Response {
+  return new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }), {
+    status: 503,
+    headers: { "content-type": "application/json", "retry-after": "30" },
+  });
+}
+
+function bearerToken(request: Request): string {
+  const header = request.headers.get("authorization") ?? "";
+  return header.replace(/^(Bearer|DPoP)\s+/i, "");
+}
+
+/**
+ * /mcp behind sign-in. No token, a bad token, or a token for another server
+ * gets a 401 whose WWW-Authenticate header points at our protected-resource
+ * metadata: that is how Claude and ChatGPT find where to sign in.
+ */
+const protectMcp = () => requireMcpAuth(
+  getAuth(),
+  async (request, rawClaims) => {
+    const claims = claimsSchema.safeParse(rawClaims);
+    // A token without a company is never issued (consentReferenceId fails
+    // closed), so this only catches a malformed token.
+    if (!claims.success) return noLongerMember();
+
+    // The tenant context, resolved ONCE for this request (TENANCY.md section 4).
+    // The company comes ONLY from the verified token. Membership and role come
+    // from D1, looked up fresh on every request, so a removed member is refused
+    // here and a demoted admin is a plain member on their very next call.
+    const role = await findRole(env.AUTH_DB, claims.data.sub, claims.data.org_id);
+    if (role === null) return noLongerMember();
+
+    // Which database holds this company's data. No placement: refuse, never
+    // guess the shared database (TENANCY.md section 4).
+    const requestId = crypto.randomUUID();
+    let placement;
+    try {
+      placement = await findPlacement(claims.data.org_id, requestId);
+    } catch (error) {
+      if (error instanceof DatabaseUnavailableError) {
+        return unavailable("The sales database did not respond. Try again in a moment.");
+      }
+      throw error;
+    }
+    if (placement === null) {
+      return unavailable("This company isn't set up on the server yet. Ask Stockroom support to finish setting it up.");
+    }
+
+    const tenant: TenantContext = {
+      orgId: claims.data.org_id,
+      userId: claims.data.sub,
+      role,
+      tier: placement.tier,
+      databaseBinding: placement.databaseBinding,
+      requestId,
+      scopes: claims.data.scope.split(" ").filter(Boolean),
+    };
+    const authInfo = toAuthInfo(bearerToken(request), claims.data.azp, RESOURCE, claims.data.exp, tenant);
+    // The SDK's standard way to hand a verified caller to handlers: they read
+    // it from ctx.http.authInfo, only through requireTenant() (src/tenant/context.ts).
+    return mcpHandler.fetch(request, { authInfo });
+  },
+  { resource: RESOURCE, requiredScopes: REQUIRED_SCOPES, challengeScopes: SCOPES },
+);
+// Built on the first /mcp request, after Better Auth is (see src/auth/auth.ts).
+let protectedMcp: ReturnType<typeof protectMcp> | undefined;
+
+const AUTH_DISCOVERY_PATHS = new Set([
+  "/.well-known/oauth-protected-resource",
+  `/.well-known/oauth-protected-resource${MCP_PATH}`,
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-authorization-server/api/auth",
+]);
+
+// The Worker entry point. It is an object with fetch(), not the handler itself,
+// because Wrangler treats a default-exported function as a different kind of entry point.
+export default {
+  async fetch(request): Promise<Response> {
+    const { pathname } = new URL(request.url);
+
+    if (pathname === MCP_PATH) {
+      protectedMcp ??= protectMcp();
+      return protectedMcp(request);
+    }
+
+    // Better Auth: sign-in, the OAuth endpoints, JWKS, and the discovery
+    // documents clients read after their first 401.
+    if (pathname.startsWith("/api/auth/") || AUTH_DISCOVERY_PATHS.has(pathname)) {
+      return getAuth().handler(request);
+    }
+
+    if (request.method === "GET") {
+      if (pathname === "/sign-in") return signInPage();
+      if (pathname === "/select-company") return selectCompanyPage(getAuth(), request);
+      if (pathname === "/accept-invitation") return acceptInvitationPage(getAuth(), request);
+      if (pathname === "/consent") return consentPage(getAuth(), request);
+    }
+
+    // A friendly hint for anyone who opens the Worker's URL in a browser.
+    if (pathname === "/") {
+      return new Response("MCP server is at /mcp\n", {
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      });
+    }
+
+    return new Response("Not found\n", {
+      status: 404,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
+  },
+} satisfies ExportedHandler<Env>;
