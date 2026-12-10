@@ -40,7 +40,9 @@ S's company was seeded with the demo sales on the shared `step-07` branch with `
 - [chatgpt.png](chatgpt.png): ChatGPT, S in the shared tier, with the Northwind Retail request refused as not found
 
 ## Reflection
-
+## - **Learned:** How one deployment can serve many companies safely: most share one database with row-level security (pool), while an enterprise customer like Northwind Retail gets its own Neon project (silo), and a tenant router picks the right one from the token. Both test companies had the same demo data, yet Northwind's new order never showed up for the other company.
+- **Hard, and how I got past it:** Keeping each connection string in the right file (dev pooled, production direct, Northwind's own) and doing the setup in the right order. I got past it by checking only the ep- host names and following sign up, register the tenant, then seed.
+- **Next on my own:** Fair per-company rate limits with a Durable Object counter (step 11), and turning on real email verification so invitations don't need a manual check.
 -
 -
 -
