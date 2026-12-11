@@ -46,6 +46,8 @@ describe("the Worker's database role", () => {
       "schema_migrations",
       "tenants",
       "company_settings",
+      "policy_documents",
+      "policy_passages",
     ];
     const kinds = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"];
     const rows = await ownerSql<{ table: string; privilege: string }>(
@@ -66,6 +68,17 @@ describe("the Worker's database role", () => {
       "order_items SELECT",
       "orders INSERT",
       "orders SELECT",
+      // Step 8: replacing a document (add_policy_document and npm run embed)
+      // deletes and inserts its passages, and inserts or updates the document.
+      "policy_documents DELETE",
+      "policy_documents INSERT",
+      "policy_documents SELECT",
+      "policy_documents UPDATE",
+      "policy_passages DELETE",
+      "policy_passages INSERT",
+      "policy_passages SELECT",
+      // (Step 8 also grants UPDATE on products' three embedding columns only:
+      // a column grant, checked in test/search-schema.test.ts.)
       "products SELECT",
       "staging.flat_sales SELECT",
       // Step 7: its own company's placement. (Its INSERT is on org_id only,
@@ -98,7 +111,8 @@ describe("row-level security", () => {
     const tables = await ownerSql<{ table: string; enabled: boolean; forced: boolean }>(
       `SELECT "table", enabled, forced FROM (${COMPANY_TABLES}) t ORDER BY 1`,
     );
-    expect(tables.length).toBe(12); // 10 from step 6, plus tenants and company_settings (step 7)
+    // 10 from step 6, tenants and company_settings (step 7), policy_documents and policy_passages (step 8)
+    expect(tables.length).toBe(14);
     expect(tables.filter((t) => !t.enabled || !t.forced).map((t) => t.table)).toEqual([]);
   });
 
