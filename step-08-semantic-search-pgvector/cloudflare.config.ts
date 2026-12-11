@@ -51,7 +51,7 @@ export default defineConfig({
       // (your dev branch, as the connector; see .dev.vars.example).
       HYPERDRIVE: bindings.hyperdrive({
         // learn-mcp-step-08-db, for the step-08 branch (step 7 keeps its own config).
-        id: "REPLACE-WITH-learn-mcp-step-08-db-ID",
+        id: "a9151436f9c44cae8c35d8112eabc1ce",
       }),
       // Northwind Retail, the enterprise tier: its OWN Neon project
       // (stockroom-tenant-northwind, branch step-08) as stockroom_connector,
@@ -60,7 +60,7 @@ export default defineConfig({
       // Locally: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_NORTHWIND.
       HYPERDRIVE_TENANT_NORTHWIND: bindings.hyperdrive({
         // learn-mcp-step-08-tenant-northwind
-        id: "REPLACE-WITH-learn-mcp-step-08-tenant-northwind-ID",
+        id: "2f2f1c46c0844d8ca1aeb1b566a73c85",
       }),
 
       // Per-company settings, cached (TENANCY.md section 6). Neon is the source of
