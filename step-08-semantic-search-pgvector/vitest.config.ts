@@ -2,6 +2,8 @@ import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 import { readMigrationFiles } from "./scripts/load-env.ts";
 import { readPolicyFolder } from "./scripts/policy-files.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { testDatabase } from "./test/test-database.ts";
 
 // Runs the tests inside the real Workers runtime (workerd, via Miniflare),
@@ -37,6 +39,8 @@ export default defineConfig(async () => {
             EMBEDDINGS: "test",
             // Both companies' policies, read and split here in Node, for the
             // retrieval tests. (Copied into plain objects, as a binding needs.)
+            // The retrieval question set (evals/retrieval.json), for test/retrieval.test.ts.
+            TEST_RETRIEVAL: JSON.parse(readFileSync(join(import.meta.dirname, "evals", "retrieval.json"), "utf8")),
             TEST_POLICIES: JSON.parse(
               JSON.stringify(Object.fromEntries(["shared-company", "northwind"].map((slug) => [slug, readPolicyFolder(slug).documents]))),
             ),

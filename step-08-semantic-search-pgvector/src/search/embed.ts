@@ -127,6 +127,16 @@ const LEXICON: Record<string, string> = {
   refund: "return",
   refunds: "return",
   exchange: "return",
+  back: "return",
+  report: "report",
+  reported: "report",
+  tell: "report",
+  notify: "report",
+  charge: "charge",
+  charged: "charge",
+  interest: "charge",
+  fee: "charge",
+  fees: "charge",
   credit: "credit",
   owe: "credit",
   pay: "payment",
@@ -190,7 +200,7 @@ function ideas(text: string): string[] {
     .replace(/(\d+(?:\.\d+)?)\s*%/g, "$1 %")
     .split(/[^a-z0-9%]+/)
     .filter((w) => w !== "" && !STOP_WORDS.has(w));
-  return words.map((w) => LEXICON[w] ?? (w.length > 4 && w.endsWith("s") ? w.slice(0, -1) : w));
+  return words.map((w) => LEXICON[w] ?? (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
 }
 
 /** FNV-1a: a small, fast, well-spread hash, the same in every runtime. */

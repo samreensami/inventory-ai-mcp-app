@@ -2,7 +2,8 @@
 // global-setup.ts), never in the Worker.
 //
 // A local Postgres in Docker, the same major version as Neon (18):
-//   docker run -d --name learn-mcp-pg --restart unless-stopped -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:18
+//   docker run -d --name learn-mcp-pg --restart unless-stopped -p 5432:5432 -e POSTGRES_PASSWORD=postgres pgvector/pgvector:pg18
+// (from step 8 the image needs pgvector; CI uses the same one, .github/workflows/step-08.yml)
 // These are throwaway test credentials for a server on your own machine, not a
 // secret. Point TEST_PG_ADMIN_URL somewhere else to use another local server.
 
