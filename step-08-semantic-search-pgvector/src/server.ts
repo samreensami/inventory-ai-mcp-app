@@ -3,6 +3,7 @@ import { registerAnswerBusinessQuestion } from "./tools/answer-business-question
 import { registerCompareDesigns } from "./tools/compare-designs";
 import { registerCreateOrder } from "./tools/create-order";
 import { registerDescribeSchema } from "./tools/describe-schema";
+import { registerFindProducts } from "./tools/find-products";
 import { registerGetCompanySettings } from "./tools/get-company-settings";
 import { registerGetSalesSummary } from "./tools/get-sales-summary";
 import { registerInviteMember } from "./tools/invite-member";
@@ -10,6 +11,7 @@ import { registerListCompanyMembers } from "./tools/list-company-members";
 import { registerListMyCompanies } from "./tools/list-my-companies";
 import { registerListOrders } from "./tools/list-orders";
 import { registerRemoveMember } from "./tools/remove-member";
+import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
 
 // Every list and read result here depends on who is asking, so none of it may
@@ -30,7 +32,7 @@ export function createServer(): McpServer {
   const server = new McpServer(
     {
       name: "learn-mcp-step-08",
-      version: "0.7.0",
+      version: "0.8.0",
     },
     {
       cacheHints: {
@@ -57,6 +59,12 @@ export function createServer(): McpServer {
   registerUpdateCompanySettings(server);
   registerInviteMember(server);
   registerRemoveMember(server);
+
+  // Search by meaning (step 8): the company's own policies and products,
+  // embedded with bge-m3, searched with pgvector under the same row-level
+  // security. Both cite what they found, or abstain.
+  registerSearchSalesPolicy(server);
+  registerFindProducts(server);
 
   return server;
 }

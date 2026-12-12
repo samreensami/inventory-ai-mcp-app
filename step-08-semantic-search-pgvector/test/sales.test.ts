@@ -241,6 +241,9 @@ describe("tools/list", () => {
         "update_company_settings",
         "invite_member",
         "remove_member",
+        // Step 8: search by meaning.
+        "search_sales_policy",
+        "find_products",
       ].sort(),
     );
     // Writes: an order, the settings, an invitation, a removal.

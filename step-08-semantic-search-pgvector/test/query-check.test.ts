@@ -5,6 +5,8 @@ import { ORDER_QUERIES, createOrder, listOrders } from "../src/sales/orders";
 import { QUESTIONS, QUESTION_NAMES, answerQuestion } from "../src/sales/questions";
 import { SCHEMA_QUERIES, describeSchema } from "../src/sales/schema-info";
 import { STORE_QUERIES } from "../src/search/store";
+import { POLICY_QUERIES } from "../src/search/policies";
+import { PRODUCT_QUERIES } from "../src/search/products";
 import { GROUP_BY, salesSummary } from "../src/sales/summary";
 import { type TestUser, createUser } from "./helpers";
 import { withoutRowLevelSecurity } from "./owner-db";
@@ -87,6 +89,9 @@ describe("query check 2: every query text that reads a company table has `org_id
     ...Object.entries(ORDER_QUERIES).map(([name, sql]): [string, string] => [name, sql]),
     // Step 8: writing passages and product embeddings. Every one names the company, writes included.
     ...Object.entries(STORE_QUERIES).map(([name, sql]): [string, string] => [`STORE_QUERIES.${name}`, sql]),
+    // Step 8: searching passages and products by meaning.
+    ...Object.entries(POLICY_QUERIES).map(([name, sql]): [string, string] => [`POLICY_QUERIES.${name}`, sql]),
+    ...Object.entries(PRODUCT_QUERIES).map(([name, sql]): [string, string] => [`PRODUCT_QUERIES.${name}`, sql]),
   ];
 
   it("every step-8 store query, writes included, names the company as $1", () => {

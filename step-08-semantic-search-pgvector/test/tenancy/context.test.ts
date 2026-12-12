@@ -23,6 +23,8 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   update_company_settings: { currency: "USD" },
   invite_member: { email: "someone@example.com" },
   remove_member: { email: "nobody@example.com" },
+  search_sales_policy: { question: "Can a new customer get a discount?" },
+  find_products: { query: "cooking oil for frying" },
 };
 
 /**
