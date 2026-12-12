@@ -244,12 +244,13 @@ describe("tools/list", () => {
         // Step 8: search by meaning.
         "search_sales_policy",
         "find_products",
+        "add_policy_document",
       ].sort(),
     );
-    // Writes: an order, the settings, an invitation, a removal.
-    const WRITES = new Set(["create_order", "update_company_settings", "invite_member", "remove_member"]);
-    // Destructive: replaces old settings, or takes someone's access away.
-    const DESTRUCTIVE = new Set(["update_company_settings", "remove_member"]);
+    // Writes: an order, the settings, an invitation, a removal, a policy.
+    const WRITES = new Set(["create_order", "update_company_settings", "invite_member", "remove_member", "add_policy_document"]);
+    // Destructive: replaces old settings or an old policy, or takes someone's access away.
+    const DESTRUCTIVE = new Set(["update_company_settings", "remove_member", "add_policy_document"]);
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(!WRITES.has(tool.name));
       expect(tool.annotations?.destructiveHint, tool.name).toBe(DESTRUCTIVE.has(tool.name));

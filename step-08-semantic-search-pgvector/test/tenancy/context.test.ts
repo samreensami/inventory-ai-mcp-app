@@ -25,6 +25,7 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   remove_member: { email: "nobody@example.com" },
   search_sales_policy: { question: "Can a new customer get a discount?" },
   find_products: { query: "cooking oil for frying" },
+  add_policy_document: { document_id: "discounts", text: "# Discounts\n1. Up to 10% off." },
 };
 
 /**

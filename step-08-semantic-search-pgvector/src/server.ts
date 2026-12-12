@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
 import { registerCompareDesigns } from "./tools/compare-designs";
 import { registerCreateOrder } from "./tools/create-order";
+import { registerAddPolicyDocument } from "./tools/add-policy-document";
 import { registerDescribeSchema } from "./tools/describe-schema";
 import { registerFindProducts } from "./tools/find-products";
 import { registerGetCompanySettings } from "./tools/get-company-settings";
@@ -65,6 +66,8 @@ export function createServer(): McpServer {
   // security. Both cite what they found, or abstain.
   registerSearchSalesPolicy(server);
   registerFindProducts(server);
+  // Admins only: add or replace a policy, embedded through the AI binding.
+  registerAddPolicyDocument(server);
 
   return server;
 }
