@@ -1,6 +1,7 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 import { readMigrationFiles } from "./scripts/load-env.ts";
+import { readPolicyFolder } from "./scripts/policy-files.ts";
 import { testDatabase } from "./test/test-database.ts";
 
 // Runs the tests inside the real Workers runtime (workerd, via Miniflare),
@@ -23,11 +24,22 @@ export default defineConfig(async () => {
       cloudflareTest({
         // Read cloudflare.config.ts (evaluated in mode "test").
         config: true,
+        // No binding reaches Cloudflare during tests (the AI binding would),
+        // so tests and CI need no network and no Cloudflare login.
+        remoteBindings: false,
         miniflare: {
           // Test-only values, so tests never depend on your .dev.vars.
           bindings: {
             BETTER_AUTH_URL: "http://localhost:8787",
             BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-000",
+            // The test embedder (test-lexicon-v1) instead of bge-m3: same
+            // numbers every run, no network (src/search/embed.ts).
+            EMBEDDINGS: "test",
+            // Both companies' policies, read and split here in Node, for the
+            // retrieval tests. (Copied into plain objects, as a binding needs.)
+            TEST_POLICIES: JSON.parse(
+              JSON.stringify(Object.fromEntries(["shared-company", "northwind"].map((slug) => [slug, readPolicyFolder(slug).documents]))),
+            ),
             TEST_MIGRATIONS: migrations,
             // The superuser on this run's own database, for test setup only
             // (fixtures, the migration runner, and the query check that runs

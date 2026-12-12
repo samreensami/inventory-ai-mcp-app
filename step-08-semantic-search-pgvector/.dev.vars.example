@@ -27,3 +27,10 @@ DATABASE_URL="postgresql://replace-me:replace-me@your-branch-pooler.region.aws.n
 # (no -pooler): `npm run db:migrate -- --env-file .dev.vars.step-08`, then
 # `npm run db:connector-password -- --env-file .dev.vars.step-08`, then
 # `npm run hyperdrive:create`, all three in your own terminal.
+
+# Embeddings from your machine (npm run embed, npm run eval:retrieval) go in
+# their OWN git-ignored file, .dev.vars.embeddings, never here:
+#   CLOUDFLARE_ACCOUNT_ID="your 32-character account ID"
+#   WORKERS_AI_API_TOKEN="a token with Workers AI - Read and Edit only"
+# Not CLOUDFLARE_API_TOKEN: cf would use a token by that name for deploys too.
+# The Worker itself needs no token: it uses the AI binding.

@@ -63,6 +63,12 @@ export default defineConfig({
         id: "2f2f1c46c0844d8ca1aeb1b566a73c85",
       }),
 
+      // Workers AI, for embeddings (step 8): bge-m3 turns a question or a new
+      // policy rule into 1,024 numbers (src/search/embed.ts). The binding
+      // needs no token; Workers AI runs at Cloudflare, so even `npm run dev`
+      // calls the real model, and the tests use a test embedder instead.
+      AI: bindings.ai(),
+
       // Per-company settings, cached (TENANCY.md section 6). Neon is the source of
       // truth; KV only saves a database round trip. Every key starts with the
       // company (org:<orgId>:settings), built only by tenantKey().

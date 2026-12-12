@@ -4,6 +4,7 @@ import { COMPARISONS, COMPARISON_NAMES, compareDesigns } from "../src/sales/comp
 import { ORDER_QUERIES, createOrder, listOrders } from "../src/sales/orders";
 import { QUESTIONS, QUESTION_NAMES, answerQuestion } from "../src/sales/questions";
 import { SCHEMA_QUERIES, describeSchema } from "../src/sales/schema-info";
+import { STORE_QUERIES } from "../src/search/store";
 import { GROUP_BY, salesSummary } from "../src/sales/summary";
 import { type TestUser, createUser } from "./helpers";
 import { withoutRowLevelSecurity } from "./owner-db";
@@ -75,7 +76,7 @@ it("query check 1: create_order finds only the company's own customers, with row
 });
 
 describe("query check 2: every query text that reads a company table has `org_id = $1`", () => {
-  const COMPANY_TABLE = /\b(FROM|JOIN)\s+(staging\.)?(categories|customers|products|orders|order_items|flat_sales)\b/i;
+  const COMPANY_TABLE = /\b(FROM|JOIN)\s+(staging\.)?(categories|customers|products|orders|order_items|flat_sales|policy_documents|policy_passages)\b/i;
   const texts: [string, string][] = [
     ...Object.entries(QUESTIONS).map(([name, q]): [string, string] => [`QUESTIONS.${name}`, q.sql]),
     ...Object.entries(COMPARISONS).flatMap(([name, c]): [string, string][] => [
@@ -84,7 +85,15 @@ describe("query check 2: every query text that reads a company table has `org_id
     ]),
     ...Object.entries(SCHEMA_QUERIES).map(([name, sql]): [string, string] => [name, sql]),
     ...Object.entries(ORDER_QUERIES).map(([name, sql]): [string, string] => [name, sql]),
+    // Step 8: writing passages and product embeddings. Every one names the company, writes included.
+    ...Object.entries(STORE_QUERIES).map(([name, sql]): [string, string] => [`STORE_QUERIES.${name}`, sql]),
   ];
+
+  it("every step-8 store query, writes included, names the company as $1", () => {
+    for (const [name, sql] of Object.entries(STORE_QUERIES)) {
+      expect(/\borg_id\s*=\s*\$1\b|VALUES \(\$1\b|SELECT \$1\b/.test(sql), name).toBe(true);
+    }
+  });
 
   it("finds the queries to check", () => {
     expect(texts.length).toBeGreaterThan(20);

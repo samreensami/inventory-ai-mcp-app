@@ -46,8 +46,10 @@ const COPY_STATEMENTS: [label: string, sql: string][] = [
   ],
   [
     "products",
-    `INSERT INTO products (org_id, category_id, name, list_price)
-     SELECT $2, mine.category_id, p.name, p.list_price
+    // The description (step 8) comes too; its embedding doesn't: npm run embed
+    // makes one for your company, with the model your searches will use.
+    `INSERT INTO products (org_id, category_id, name, list_price, description)
+     SELECT $2, mine.category_id, p.name, p.list_price, p.description
      FROM products p
      JOIN categories demo ON demo.org_id = p.org_id AND demo.category_id = p.category_id
      JOIN categories mine ON mine.org_id = $2 AND mine.name = demo.name
