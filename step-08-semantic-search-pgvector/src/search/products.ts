@@ -5,22 +5,12 @@
 // by the same model, and it abstains below the threshold.
 import { RecoverableError, type TenantDb } from "../db/tenant";
 import { type EmbeddingModel, THRESHOLDS, toSqlVector } from "./embed";
+import { ITERATIVE_SCAN, PRODUCT_QUERIES } from "./queries";
+
+export { PRODUCT_QUERIES };
 
 export const MAX_PRODUCTS = 5;
 
-export const PRODUCT_QUERIES = {
-  nearestProducts: `
-    SELECT p.name, c.name AS category, p.list_price, p.description,
-           1 - (p.description_embedding <=> $2::vector) AS similarity
-    FROM products AS p
-    JOIN categories AS c ON c.org_id = p.org_id AND c.category_id = p.category_id
-    WHERE p.org_id = $1 AND p.description_model = $3
-    ORDER BY p.description_embedding <=> $2::vector
-    LIMIT $4`,
-  embeddedModels: `
-    SELECT description_model AS model, count(*)::int AS products
-    FROM products WHERE org_id = $1 AND description_model IS NOT NULL GROUP BY 1 ORDER BY 1`,
-} as const;
 
 export interface ProductHit {
   name: string;
@@ -46,6 +36,7 @@ const round = (n: number) => Math.round(n * 1000) / 1000;
 
 export async function searchProducts(db: TenantDb, queryVector: number[], model: EmbeddingModel, limit = MAX_PRODUCTS): Promise<ProductSearchResult> {
   const threshold = THRESHOLDS[model];
+  await db.query(ITERATIVE_SCAN);
   const rows = await db.query<{ name: string; category: string; list_price: string; description: string; similarity: number | string }>(
     PRODUCT_QUERIES.nearestProducts,
     [db.orgId, toSqlVector(queryVector), model, limit],
@@ -64,6 +55,7 @@ export async function searchProducts(db: TenantDb, queryVector: number[], model:
 
   const products = rows
     .map((r) => ({ ...r, similarity: Number(r.similarity) }))
+    .sort((x, y) => y.similarity - x.similarity)
     .filter((r) => r.similarity >= threshold)
     .map((r) => ({
       name: r.name,

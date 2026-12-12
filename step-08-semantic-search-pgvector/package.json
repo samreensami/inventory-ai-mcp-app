@@ -18,7 +18,8 @@
     "db:migrate:all": "node scripts/migrate-all.ts",
     "tenant:register": "node scripts/tenant-register.ts",
     "embed": "node scripts/embed.ts",
-    "eval:retrieval": "node scripts/eval-retrieval.ts"
+    "eval:retrieval": "node scripts/eval-retrieval.ts",
+    "explain:search": "node scripts/explain-search.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",

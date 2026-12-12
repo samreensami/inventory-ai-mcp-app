@@ -8,24 +8,13 @@
 // second guard the query check tests with row-level security switched off.
 import { RecoverableError, type TenantDb } from "../db/tenant";
 import { type EmbeddingModel, THRESHOLDS, toSqlVector } from "./embed";
+import { ITERATIVE_SCAN, POLICY_QUERIES } from "./queries";
+
+export { POLICY_QUERIES };
 
 /** How many passages a search returns at most: enough to show opposite rules side by side (lesson 19.14). */
 export const TOP_K = 3;
 
-export const POLICY_QUERIES = {
-  // ORDER BY the distance itself, nearest first, with a LIMIT: the only shape
-  // an HNSW index can use (lesson 19.13). 1 - distance is the similarity.
-  nearestPassages: `
-    SELECT p.document_id, d.title, p.line, p.content,
-           1 - (p.embedding <=> $2::vector) AS similarity
-    FROM policy_passages AS p
-    JOIN policy_documents AS d ON d.org_id = p.org_id AND d.document_id = p.document_id
-    WHERE p.org_id = $1 AND p.embedding_model = $3
-    ORDER BY p.embedding <=> $2::vector
-    LIMIT $4`,
-  // Only when nothing came back: is it no policies at all, or another model's?
-  modelsInUse: `SELECT embedding_model AS model, count(*)::int AS passages FROM policy_passages WHERE org_id = $1 GROUP BY 1 ORDER BY 1`,
-} as const;
 
 export interface PolicyHit {
   document_id: string;
@@ -57,6 +46,7 @@ const round = (n: number) => Math.round(n * 1000) / 1000;
  */
 export async function searchPolicies(db: TenantDb, questionVector: number[], model: EmbeddingModel): Promise<PolicySearchResult> {
   const threshold = THRESHOLDS[model];
+  await db.query(ITERATIVE_SCAN);
   const rows = await db.query<{ document_id: string; title: string; line: number; content: string; similarity: number | string }>(
     POLICY_QUERIES.nearestPassages,
     [db.orgId, toSqlVector(questionVector), model, TOP_K],
@@ -79,6 +69,7 @@ export async function searchPolicies(db: TenantDb, questionVector: number[], mod
 
   const passages = rows
     .map((r) => ({ ...r, similarity: Number(r.similarity) }))
+    .sort((x, y) => y.similarity - x.similarity)
     .filter((r) => r.similarity >= threshold)
     .map((r) => ({ document_id: r.document_id, title: r.title, line: r.line, content: r.content, similarity: round(r.similarity) }));
 
