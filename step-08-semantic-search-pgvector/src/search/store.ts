@@ -8,7 +8,8 @@
 // Every statement also names the company itself ($1), as a second guard
 // behind row-level security (the query check in test/query-check.test.ts).
 import type { TenantDb } from "../db/tenant";
-import { DIMENSIONS, type EmbeddingModel, toSqlVector } from "./embed";
+// ".ts" written out: npm run embed loads this file in Node, which needs it.
+import { DIMENSIONS, type EmbeddingModel, toSqlVector } from "./embed.ts";
 import type { Passage } from "./split";
 
 export const STORE_QUERIES = {
