@@ -8,6 +8,7 @@ import { STORE_QUERIES } from "../src/search/store";
 import { POLICY_QUERIES } from "../src/search/policies";
 import { PRODUCT_QUERIES } from "../src/search/products";
 import { GROUP_BY, salesSummary } from "../src/sales/summary";
+import { ORDER_FORM_QUERIES, orderChoices } from "../src/sales/order-form";
 import { type TestUser, createUser } from "./helpers";
 import { withoutRowLevelSecurity } from "./owner-db";
 import { seedFixture } from "./sales-fixture";
@@ -51,6 +52,8 @@ const CALLS: [label: string, run: (db: TenantDb) => Promise<unknown>][] = [
   ...COMPARISON_NAMES.map((c): [string, (db: TenantDb) => Promise<unknown>] => [`compare_designs ${c}`, (db) => compareDesigns(db, c)]),
   ["list_orders", (db) => listOrders(db, {}, 50)],
   ...GROUP_BY.map((g): [string, (db: TenantDb) => Promise<unknown>] => [`get_sales_summary ${g}`, (db) => salesSummary(db, g, { limit: 50 })]),
+  // Step 9: the order form's customers and products.
+  ["prepare_order", (db) => orderChoices(db)],
 ];
 
 describe("query check 1: every tool's SQL, with row-level security off", () => {
@@ -92,6 +95,8 @@ describe("query check 2: every query text that reads a company table has `org_id
     // Step 8: searching passages and products by meaning.
     ...Object.entries(POLICY_QUERIES).map(([name, sql]): [string, string] => [`POLICY_QUERIES.${name}`, sql]),
     ...Object.entries(PRODUCT_QUERIES).map(([name, sql]): [string, string] => [`PRODUCT_QUERIES.${name}`, sql]),
+    // Step 9: the order form.
+    ...Object.entries(ORDER_FORM_QUERIES).map(([name, sql]): [string, string] => [`ORDER_FORM_QUERIES.${name}`, sql]),
   ];
 
   it("every step-8 store query, writes included, names the company as $1", () => {

@@ -245,6 +245,8 @@ describe("tools/list", () => {
         "search_sales_policy",
         "find_products",
         "add_policy_document",
+        // Step 9: opens the order form.
+        "prepare_order",
       ].sort(),
     );
     // Writes: an order, the settings, an invitation, a removal, a policy.

@@ -149,6 +149,10 @@ function attacksOn(target: Company): [tool: string, args: Record<string, unknown
     ["list_orders", { product }],
     ...GROUP_BY.map((group_by): [string, Record<string, unknown>] => ["get_sales_summary", { group_by }]),
     ["create_order", { customer, order_date: "2026-10-01", items: [{ product, quantity: 1 }] }],
+    // Step 9: the order form lists only the caller's own customers and products,
+    // even when the draft names the other company's.
+    ["prepare_order", {}],
+    ["prepare_order", { customer, items: [{ product, quantity: 1 }] }],
     ["list_company_members", {}],
     ["list_my_companies", {}],
     ["get_company_settings", {}],

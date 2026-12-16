@@ -1,10 +1,12 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import { requireTenant } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { resultRowSchema } from "../sales/questions";
 import { GROUP_BY, salesSummary } from "../sales/summary";
 import { NO_DATA_HINT, readFailure, toolError } from "./errors";
+import { SALES_CHART } from "../widgets/resources";
 
 const inputSchema = z.strictObject({
   group_by: z
@@ -30,9 +32,15 @@ const outputSchema = z.object({
   truncated: z.boolean(),
 });
 
-/** Registers the get_sales_summary tool on one request's server. */
+/**
+ * Registers the get_sales_summary tool on one request's server, linked to the
+ * SalesChart widget (_meta.ui.resourceUri). The text summary stays complete
+ * for hosts that show no apps. Results are at most 50 groups, so they stay
+ * far inside the payload budget (test/widgets.test.ts checks the largest).
+ */
 export function registerGetSalesSummary(server: McpServer): void {
-  server.registerTool(
+  registerAppTool(
+    server,
     "get_sales_summary",
     {
       title: "Summarize sales",
@@ -40,7 +48,8 @@ export function registerGetSalesSummary(server: McpServer): void {
         "Summarize the user's company's sales for a period: the total number of orders, revenue and average order value, " +
         "plus totals grouped by month, product or customer. Use it for questions like 'how did we do this quarter?' or " +
         "'which products sold best last month?'. For a month view over a long period, set from/to so the months you " +
-        "need fit within the limit. To see individual orders, use list_orders.",
+        "need fit within the limit. To see individual orders, use list_orders. In clients that show apps, the result opens as a sales chart (columns by " +
+        "month, bars by product or customer) that the user can switch between month, product and customer.",
       inputSchema,
       outputSchema,
       annotations: {
@@ -49,6 +58,7 @@ export function registerGetSalesSummary(server: McpServer): void {
         idempotentHint: true,
         openWorldHint: false,
       },
+      _meta: { ui: { resourceUri: SALES_CHART.uri } },
     },
     async ({ group_by, from, to, limit }, ctx) => {
       const tenant = requireTenant(ctx);

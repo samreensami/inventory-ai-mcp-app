@@ -1,7 +1,8 @@
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { beforeAll, describe, expect, it } from "vitest";
 import { MAX_STRUCTURED_CHARS, structuredSize } from "../src/widgets/payload";
-import { ORDERS_TABLE, WIDGETS } from "../src/widgets/resources";
+import { MAX_CHOICES } from "../src/sales/order-form";
+import { ORDERS_TABLE, ORDER_FORM, SALES_CHART, WIDGETS } from "../src/widgets/resources";
 import { type TestUser, callTool, createUser, postMcp, tokenFor } from "./helpers";
 import { seedFixture } from "./sales-fixture";
 
@@ -48,9 +49,15 @@ describe("the link from list_orders to the OrdersTable widget", () => {
     const body = (await (await postMcp(ownerToken, "tools/list")).json()) as { result: { tools: ListedTool[] } };
     const listOrders = body.result.tools.find((tool) => tool.name === "list_orders");
     expect(listOrders?._meta?.ui?.resourceUri).toBe(ORDERS_TABLE.uri);
-    // Only the tools that have a widget carry the link.
-    const linked = body.result.tools.filter((tool) => tool._meta?.ui?.resourceUri).map((tool) => tool.name);
-    expect(linked).toEqual(["list_orders"]);
+    // Only the tools that have a widget carry the link, each to its own widget.
+    const linked = Object.fromEntries(
+      body.result.tools.filter((tool) => tool._meta?.ui?.resourceUri).map((tool) => [tool.name, tool._meta?.ui?.resourceUri]),
+    );
+    expect(linked).toEqual({
+      list_orders: ORDERS_TABLE.uri,
+      get_sales_summary: SALES_CHART.uri,
+      prepare_order: ORDER_FORM.uri,
+    });
   });
 
   it("nothing in the tool list is specific to one client", async () => {
@@ -68,26 +75,28 @@ describe("the ui:// resources", () => {
     for (const resource of body.result.resources) expect(resource.mimeType, resource.uri).toBe(RESOURCE_MIME_TYPE);
   });
 
-  it("serves the OrdersTable as one self-contained HTML file, within the size budget", async () => {
-    const body = await readResource(ownerToken, ORDERS_TABLE.uri);
-    const [content] = body.result?.contents ?? [];
-    expect(content?.uri).toBe(ORDERS_TABLE.uri);
-    expect(content?.mimeType).toBe(RESOURCE_MIME_TYPE);
-    const html = content?.text ?? "";
-    expect(html.toLowerCase().startsWith("<!doctype html>")).toBe(true);
-    // Everything is inlined: hosts block outside loads, so one would render blank.
-    expect(html).not.toMatch(/<(?:script|link|img)\b[^>]*\b(?:src|href)\s*=\s*["']?(?!data:)/i);
-    expect(html).not.toMatch(/openai/i);
-    expect(new TextEncoder().encode(html).length).toBeLessThanOrEqual(512_000);
-  });
+  for (const widget of WIDGETS) {
+    it(`serves ${widget.name} as one self-contained HTML file, within the size budget`, async () => {
+      const body = await readResource(ownerToken, widget.uri);
+      const [content] = body.result?.contents ?? [];
+      expect(content?.uri).toBe(widget.uri);
+      expect(content?.mimeType).toBe(RESOURCE_MIME_TYPE);
+      const html = content?.text ?? "";
+      expect(html.toLowerCase().startsWith("<!doctype html>")).toBe(true);
+      // Everything is inlined: hosts block outside loads, so one would render blank.
+      expect(html).not.toMatch(/<(?:script|link|img)\b[^>]*\b(?:src|href)\s*=\s*["']?(?!data:)/i);
+      expect(html).not.toMatch(/openai/i);
+      expect(new TextEncoder().encode(html).length).toBeLessThanOrEqual(512_000);
+    });
 
-  it("gives every company the same bytes, so the HTML can hold no company's data", async () => {
-    const mine = await readResource(ownerToken, ORDERS_TABLE.uri);
-    const theirs = await readResource(outsiderToken, ORDERS_TABLE.uri);
-    expect(theirs.result?.contents?.[0]?.text).toBe(mine.result?.contents?.[0]?.text);
-    const html = mine.result?.contents?.[0]?.text ?? "";
-    for (const marker of [...OWNER_MARKERS, owner.orgId, owner.email]) expect(html, marker).not.toContain(marker);
-  });
+    it(`gives every company the same ${widget.name} bytes, so the HTML can hold no company's data`, async () => {
+      const mine = await readResource(ownerToken, widget.uri);
+      const theirs = await readResource(outsiderToken, widget.uri);
+      expect(theirs.result?.contents?.[0]?.text).toBe(mine.result?.contents?.[0]?.text);
+      const html = mine.result?.contents?.[0]?.text ?? "";
+      for (const marker of [...OWNER_MARKERS, owner.orgId, owner.email]) expect(html, marker).not.toContain(marker);
+    });
+  }
 
   it("needs a signed-in caller, like every other request", async () => {
     const response = await postMcp(undefined, "resources/read", { uri: ORDERS_TABLE.uri }, ORDERS_TABLE.uri);
@@ -148,5 +157,124 @@ describe("the widget's own calls (callServerTool) are checked like the model's",
     const body = await callTool(outsiderToken, "list_orders", { org_id: owner.orgId });
     expect(body.result?.isError || body.error).toBeTruthy();
     expect(JSON.stringify(body)).not.toContain("Alpha Traders");
+  });
+});
+
+describe("SalesChart: get_sales_summary", () => {
+  it("still returns a full text summary next to the rows the chart draws", async () => {
+    const body = await callTool(ownerToken, "get_sales_summary", { group_by: "month" });
+    const text = body.result?.content?.[0]?.text ?? "";
+    expect(text).toContain("4 orders");
+    // Every month the chart draws is in the text too.
+    for (const month of ["2026-01", "2026-03", "2026-04"]) expect(text).toContain(month);
+  });
+
+  it("the chart's Month / Product / Customer switch, from another company, finds none of the owner's sales", async () => {
+    // What the switch sends: the same call with another group_by.
+    for (const group_by of ["month", "product", "customer"]) {
+      const theirs = await callTool(outsiderToken, "get_sales_summary", { group_by });
+      const text = JSON.stringify(theirs);
+      for (const marker of ["Alpha Traders", "Beta Stores", "Gamma Mart", "Rice 5kg", "Tea 1kg", owner.orgId]) {
+        expect(text, `${group_by}: ${marker}`).not.toContain(marker);
+      }
+    }
+  });
+});
+
+describe("OrderForm: prepare_order, then create_order from the widget", () => {
+  it("prepare_order lists the company's own customers and products and keeps the draft, saving nothing", async () => {
+    const before = (await callTool(ownerToken, "list_orders")).result?.structuredContent?.matching as { orders: number };
+    const body = await callTool(ownerToken, "prepare_order", {
+      customer: "alpha@example.com",
+      items: [{ product: "Tea 1kg", quantity: 3 }],
+    });
+    expect(body.result?.isError).toBeFalsy();
+    const data = body.result?.structuredContent as {
+      customers: { name: string; email: string }[];
+      products: { name: string; list_price: number }[];
+      draft: { customer: string | null; items: unknown[] };
+      can_create: boolean;
+    };
+    expect(data.customers.map((c) => c.email).sort()).toEqual(["alpha@example.com", "beta@example.com", "gamma@example.com"]);
+    expect(data.products.map((p) => p.name).sort()).toEqual(["Flour 10kg", "Rice 5kg", "Tea 1kg"]);
+    expect(data.draft).toEqual({ customer: "alpha@example.com", order_date: null, items: [{ product: "Tea 1kg", quantity: 3 }] });
+    expect(data.can_create).toBe(true);
+    // The text a host without apps shows: the draft, and what can be picked.
+    const text = body.result?.content?.[0]?.text ?? "";
+    expect(text).toContain("Nothing has been saved");
+    expect(text).toContain("Tea 1kg x 3");
+    expect(text).toContain("Gamma Mart <gamma@example.com>");
+    // Opening the form wrote nothing.
+    const after = (await callTool(ownerToken, "list_orders")).result?.structuredContent?.matching as { orders: number };
+    expect(after.orders).toBe(before.orders);
+  });
+
+  it("tells the form when the connection can't create orders (no sales:write)", async () => {
+    const readOnly = await tokenFor(owner, { scopes: ["sales:read"] });
+    const body = await callTool(readOnly, "prepare_order");
+    expect(body.result?.structuredContent?.can_create).toBe(false);
+    expect(body.result?.content?.[0]?.text).toContain("can't create orders");
+    // And the widget's create_order call is refused by the server too, not only by the form.
+    const refused = await callTool(readOnly, "create_order", { customer: "alpha@example.com", items: [{ product: "Tea 1kg", quantity: 1 }] });
+    expect(refused.result?.isError).toBe(true);
+    expect(refused.result?.content?.[0]?.text).toContain("sales:write");
+  });
+
+  it("Place order (create_order through the host) records one order, priced by the server", async () => {
+    // Exactly the arguments the form sends: the customer's email, the date, the lines.
+    const body = await callTool(ownerToken, "create_order", {
+      customer: "gamma@example.com",
+      order_date: "2026-05-01",
+      items: [{ product: "Rice 5kg", quantity: 2 }],
+    });
+    expect(body.result?.isError, body.result?.content?.[0]?.text).toBeFalsy();
+    const order = body.result?.structuredContent as { order_no: string; customer: string; total: number };
+    expect(order.customer).toBe("Gamma Mart");
+    // 2 x the list price of 120: the server's price, whatever the form estimated.
+    expect(order.total).toBe(240);
+    const listed = await callTool(ownerToken, "list_orders", { customer: "gamma@example.com", from: "2026-05-01", to: "2026-05-01" });
+    expect(JSON.stringify(listed)).toContain(order.order_no);
+  });
+
+  it("the same Place order from another company's form can't reach the owner's customers or write to the owner", async () => {
+    const before = (await callTool(ownerToken, "list_orders")).result?.structuredContent?.matching as { orders: number };
+    // The outsider's form can only list the outsider's own (empty) lists...
+    const form = await callTool(outsiderToken, "prepare_order", { customer: "alpha@example.com", items: [{ product: "Rice 5kg", quantity: 1 }] });
+    const data = form.result?.structuredContent as { customers: unknown[]; products: unknown[] };
+    expect(data.customers).toEqual([]);
+    expect(data.products).toEqual([]);
+    // ...and a hand-made create_order naming the owner's customer finds nobody.
+    const attempt = await callTool(outsiderToken, "create_order", { customer: "alpha@example.com", items: [{ product: "Rice 5kg", quantity: 1 }] });
+    expect(attempt.result?.isError).toBe(true);
+    expect(attempt.result?.content?.[0]?.text).toContain("Nothing was saved");
+    expect(JSON.stringify(attempt)).not.toContain("Alpha Traders");
+    const after = (await callTool(ownerToken, "list_orders")).result?.structuredContent?.matching as { orders: number };
+    expect(after.orders).toBe(before.orders);
+  });
+});
+
+describe("payload budget for the chart and the form", () => {
+  it("the largest sales summary (50 groups of long names) fits well under the cap", () => {
+    const row = { product: "P".repeat(200), category: "C".repeat(200), units: 2_147_483_647, revenue: 99_999_999_999.99 };
+    const summary = {
+      group_by: "product",
+      from: "2026-01-01",
+      to: "2026-12-31",
+      totals: { orders: 2_147_483_647, revenue: 99_999_999_999_999.99, average_order_value: 99_999_999.99 },
+      rows: Array.from({ length: 50 }, () => row),
+      truncated: true,
+    };
+    expect(structuredSize(summary)).toBeLessThan(MAX_STRUCTURED_CHARS / 3);
+  });
+
+  it(`the order form's lists, at ${MAX_CHOICES} long customers and products and a full draft, fit under the cap`, () => {
+    const choices = {
+      customers: Array.from({ length: MAX_CHOICES }, () => ({ name: "N".repeat(200), email: `${"e".repeat(242)}@example.com` })),
+      products: Array.from({ length: MAX_CHOICES }, () => ({ name: "P".repeat(200), list_price: 9_999_999_999.99 })),
+      truncated: { customers: true, products: true },
+      draft: { customer: "N".repeat(200), order_date: "2026-12-31", items: Array.from({ length: 50 }, () => ({ product: "P".repeat(200), quantity: 10_000 })) },
+      can_create: true,
+    };
+    expect(structuredSize(choices)).toBeLessThan(MAX_STRUCTURED_CHARS);
   });
 });

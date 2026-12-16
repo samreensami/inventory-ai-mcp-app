@@ -11,6 +11,7 @@ import { registerInviteMember } from "./tools/invite-member";
 import { registerListCompanyMembers } from "./tools/list-company-members";
 import { registerListMyCompanies } from "./tools/list-my-companies";
 import { registerListOrders } from "./tools/list-orders";
+import { registerPrepareOrder } from "./tools/prepare-order";
 import { registerRemoveMember } from "./tools/remove-member";
 import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
@@ -45,13 +46,15 @@ export function createServer(): McpServer {
 
   // Tools: the model decides when to call them. Every sales tool runs fixed
   // SQL inside forTenant() (src/db/tenant.ts): one transaction, one company,
-  // under row-level security. create_order is the only one that writes.
+  // under row-level security. create_order is the only one that writes (also when the order form calls it).
   registerDescribeSchema(server);
   registerAnswerBusinessQuestion(server);
   registerCompareDesigns(server);
   registerListOrders(server);
   registerGetSalesSummary(server);
   registerCreateOrder(server);
+  // Step 9: opens the order form (read-only); the form places the order with create_order.
+  registerPrepareOrder(server);
   registerListCompanyMembers(server);
 
   // The company itself (step 7). The company always comes from the tenant
@@ -71,7 +74,7 @@ export function createServer(): McpServer {
   registerAddPolicyDocument(server);
 
   // Widgets (step 9): the ui:// resources that MCP Apps hosts render for
-  // list_orders. The HTML is the same for every company; the data arrives
+  // list_orders, get_sales_summary and prepare_order. The HTML is the same for every company; the data arrives
   // only in tool results, each checked against the caller's company.
   registerWidgetResources(server);
 

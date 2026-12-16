@@ -12,7 +12,9 @@
 // No CSP domains are declared, so the widget can reach nothing outside itself.
 import type { McpServer } from "@modelcontextprotocol/server";
 import { RESOURCE_MIME_TYPE, registerAppResource } from "@modelcontextprotocol/ext-apps/server";
+import orderFormHtml from "../../dist/widgets/order-form/index.html?raw";
 import ordersTableHtml from "../../dist/widgets/orders-table/index.html?raw";
+import salesChartHtml from "../../dist/widgets/sales-chart/index.html?raw";
 
 export interface Widget {
   uri: string;
@@ -28,7 +30,21 @@ export const ORDERS_TABLE: Widget = {
   html: ordersTableHtml,
 };
 
-export const WIDGETS: readonly Widget[] = [ORDERS_TABLE];
+export const SALES_CHART: Widget = {
+  uri: "ui://stockroom/sales-chart.html",
+  name: "Sales chart",
+  description: "A chart of the company's revenue by month, product or customer, for get_sales_summary results.",
+  html: salesChartHtml,
+};
+
+export const ORDER_FORM: Widget = {
+  uri: "ui://stockroom/order-form.html",
+  name: "Order form",
+  description: "A form to check and place a new order, for prepare_order results. It places the order with create_order.",
+  html: orderFormHtml,
+};
+
+export const WIDGETS: readonly Widget[] = [ORDERS_TABLE, SALES_CHART, ORDER_FORM];
 
 /** Registers every widget's ui:// resource on one request's server. */
 export function registerWidgetResources(server: McpServer): void {
