@@ -51,9 +51,7 @@ export default defineConfig({
       // (your dev branch, as the connector; see .dev.vars.example).
       HYPERDRIVE: bindings.hyperdrive({
         // learn-mcp-step-09-db, for the step-09 branch (step 8 keeps its own config).
-        // TODO: the ID from `npm run hyperdrive:create` (you run it). Until then this
-        // placeholder makes a deploy fail rather than use step 8's database.
-        id: "00000000000000000000000000000000",
+        id: "2f160b48155b460594f45ab9bc84c830",
       }),
       // Northwind Retail, the enterprise tier: its OWN Neon project
       // (stockroom-tenant-northwind, branch step-09) as stockroom_connector,
@@ -62,8 +60,7 @@ export default defineConfig({
       // Locally: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_NORTHWIND.
       HYPERDRIVE_TENANT_NORTHWIND: bindings.hyperdrive({
         // learn-mcp-step-09-tenant-northwind
-        // TODO: the ID from `npm run hyperdrive:create -- --env-file .dev.vars.tenant-northwind --name learn-mcp-step-09-tenant-northwind`.
-        id: "00000000000000000000000000000001",
+        id: "b4920670468c4c499f95a196856f5a3e",
       }),
 
       // Workers AI, for embeddings (step 8): bge-m3 turns a question or a new
