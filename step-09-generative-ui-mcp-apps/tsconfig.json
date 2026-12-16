@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    // TypeScript only checks types here. cf builds with Vite and the Cloudflare Vite plugin.
+    "noEmit": true,
+    "target": "es2024",
+    "lib": ["es2024"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    // The Node scripts import each other with ".ts", which Node needs to run
+    // TypeScript files directly. Fine here because TypeScript emits nothing.
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+
+    // Node.js types and the Vitest plugin's. The Worker's runtime and binding
+    // types come from `cf workers types` (and Vite), in .cloudflare/types below.
+    "types": ["node", "@cloudflare/vitest-plugin/types"],
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "vitest.config.ts", "vite.config.ts", "cloudflare.config.ts", ".cloudflare/types"]
+}
