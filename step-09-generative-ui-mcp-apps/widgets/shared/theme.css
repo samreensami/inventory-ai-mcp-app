@@ -1,0 +1,47 @@
+/*
+ * Shared look for every widget, built only from the host's standard MCP Apps
+ * variables (applied by useHostStyles in useStockroomApp.ts). Each has a
+ * fallback for hosts that send none: light by default, dark when the host's
+ * theme is dark (applyDocumentTheme sets data-theme on <html>).
+ * Widgets use the --sr-* names below, never raw colours.
+ */
+:root {
+  color-scheme: light;
+  --sr-bg: var(--color-background-primary, #ffffff);
+  --sr-bg-muted: var(--color-background-secondary, #f5f5f4);
+  --sr-text: var(--color-text-primary, #1c1917);
+  --sr-text-muted: var(--color-text-secondary, #57534e);
+  --sr-border: var(--color-border-primary, #e7e5e4);
+  --sr-danger: var(--color-text-danger, #b91c1c);
+  --sr-danger-bg: var(--color-background-danger, #fef2f2);
+  --sr-accent: var(--color-ring-primary, #2563eb);
+  --sr-font: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+  --sr-font-mono: var(--font-mono, ui-monospace, "Cascadia Mono", monospace);
+  --sr-text-sm: var(--font-text-sm-size, 13px);
+  --sr-text-md: var(--font-text-md-size, 14px);
+  --sr-radius: var(--border-radius-md, 8px);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --sr-bg: var(--color-background-primary, #1c1917);
+  --sr-bg-muted: var(--color-background-secondary, #292524);
+  --sr-text: var(--color-text-primary, #f5f5f4);
+  --sr-text-muted: var(--color-text-secondary, #a8a29e);
+  --sr-border: var(--color-border-primary, #44403c);
+  --sr-danger: var(--color-text-danger, #fca5a5);
+  --sr-danger-bg: var(--color-background-danger, #450a0a);
+  --sr-accent: var(--color-ring-primary, #60a5fa);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--sr-bg);
+  color: var(--sr-text);
+  font-family: var(--sr-font);
+  font-size: var(--sr-text-md);
+}
