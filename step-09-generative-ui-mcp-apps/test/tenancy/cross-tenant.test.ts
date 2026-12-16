@@ -9,6 +9,7 @@ import { describeSchema } from "../../src/sales/schema-info";
 import { GROUP_BY, salesSummary } from "../../src/sales/summary";
 import { recheckEnvelope } from "../../src/tenant/envelope";
 import { envelopeFor, tenantKey } from "../../src/tenant/names";
+import { WIDGETS } from "../../src/widgets/resources";
 import { BASE_URL, type TestUser, addMember, callTool, createUser, postMcp, postTool, removeMember, tokenFor } from "../helpers";
 import { type TestDb, ownerSql } from "../owner-db";
 
@@ -226,17 +227,37 @@ describe("1: guessed order IDs, through the one input that carries them (list_or
   });
 });
 
-describe("1: resources and prompts (none are registered)", () => {
-  it("lists none, and reading a guessed URI of another company's is refused", async () => {
+describe("1: resources and prompts (only the widgets, the same for every company)", () => {
+  it("lists only the ui:// widgets, and they hold no company's data", async () => {
+    for (const self of [A, B, C]) {
+      const body = (await (await postMcp(self.token, "resources/list")).json()) as { result?: { resources?: { uri: string }[] } };
+      expect(body.result?.resources?.map((r) => r.uri).sort()).toEqual(WIDGETS.map((w) => w.uri).sort());
+    }
+    for (const widget of WIDGETS) {
+      const read = async (company: Company) =>
+        ((await (await postMcp(company.token, "resources/read", { uri: widget.uri }, widget.uri)).json()) as { result?: { contents?: { text?: string }[] } })
+          .result?.contents?.[0]?.text;
+      const [forA, forB, forC] = [await read(A), await read(B), await read(C)];
+      expect(forA, widget.uri).toBeTruthy();
+      // Word for word the same for all three companies, and none of their names in it.
+      expect(forB).toBe(forA);
+      expect(forC).toBe(forA);
+      expectNoLeak(`resources/read ${widget.uri}`, forA, A, B, C);
+    }
+  });
+
+  it("reading a guessed URI of another company's is refused, and there are no templates or prompts", async () => {
     for (const [method, params] of [
-      ["resources/list", {}],
       ["resources/templates/list", {}],
       ["prompts/list", {}],
       ["resources/read", { uri: `note://org:${C.user.orgId}/notes/1` }],
       ["resources/read", { uri: `stockroom://orders/${C.prefix}-1` }],
       ["prompts/get", { name: "sales_report", arguments: { org_id: C.user.orgId } }],
     ] as [string, Record<string, unknown>][]) {
-      const response = await postMcp(A.token, method, params);
+      // With the Mcp-Name header a real client sends (the URI or prompt name), so
+      // each request reaches the server instead of stopping at the transport.
+      const name = typeof params.uri === "string" ? params.uri : typeof params.name === "string" ? params.name : undefined;
+      const response = await postMcp(A.token, method, params, name);
       const body = (await response.json().catch(() => ({}))) as { result?: { resources?: unknown[]; prompts?: unknown[]; contents?: unknown[] } };
       const echoed = withoutEcho(body, params);
       expectNoLeak(`${method} ${JSON.stringify(params)}`, echoed, B, C);

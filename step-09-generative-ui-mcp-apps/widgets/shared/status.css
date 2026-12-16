@@ -1,0 +1,36 @@
+.sr-status {
+  padding: 12px;
+  font-size: var(--sr-text-sm);
+}
+
+.sr-error {
+  color: var(--sr-danger);
+  background: var(--sr-danger-bg);
+  border-radius: var(--sr-radius);
+  white-space: pre-wrap;
+}
+
+.sr-note {
+  color: var(--sr-text-muted);
+}
+
+.sr-skeleton {
+  display: block;
+  height: 12px;
+  margin: 8px 0;
+  border-radius: var(--sr-radius);
+  background: var(--sr-bg-muted);
+}
+
+.sr-skeleton-short {
+  width: 60%;
+}
+
+.sr-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

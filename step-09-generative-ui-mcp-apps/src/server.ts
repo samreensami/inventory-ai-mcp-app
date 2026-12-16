@@ -14,6 +14,7 @@ import { registerListOrders } from "./tools/list-orders";
 import { registerRemoveMember } from "./tools/remove-member";
 import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
+import { registerWidgetResources } from "./widgets/resources";
 
 // Every list and read result here depends on who is asking, so none of it may
 // sit in a shared cache where one company's answer could reach another.
@@ -33,7 +34,7 @@ export function createServer(): McpServer {
   const server = new McpServer(
     {
       name: "learn-mcp-step-09",
-      version: "0.8.0",
+      version: "0.9.0",
     },
     {
       cacheHints: {
@@ -68,6 +69,11 @@ export function createServer(): McpServer {
   registerFindProducts(server);
   // Admins only: add or replace a policy, embedded through the AI binding.
   registerAddPolicyDocument(server);
+
+  // Widgets (step 9): the ui:// resources that MCP Apps hosts render for
+  // list_orders. The HTML is the same for every company; the data arrives
+  // only in tool results, each checked against the caller's company.
+  registerWidgetResources(server);
 
   return server;
 }

@@ -1,9 +1,12 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import { requireTenant } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { listOrders } from "../sales/orders";
 import { readFailure, toolError } from "./errors";
+import { fitsBudget } from "../widgets/payload";
+import { ORDERS_TABLE } from "../widgets/resources";
 
 const DEFAULT_PAGE = 20;
 
@@ -53,9 +56,17 @@ const outputSchema = z.object({
   matching: z.object({ orders: z.number().int(), revenue: z.number() }),
 });
 
-/** Registers the list_orders tool on one request's server. */
+/**
+ * Registers the list_orders tool on one request's server.
+ *
+ * registerAppTool is registerTool plus the MCP Apps link: _meta.ui.resourceUri
+ * names the OrdersTable widget, which hosts that support MCP Apps render with
+ * this result. The text summary below stays complete, because a host without
+ * MCP Apps shows only that, and the model always reads it.
+ */
 export function registerListOrders(server: McpServer): void {
-  server.registerTool(
+  registerAppTool(
+    server,
     "list_orders",
     {
       title: "List orders",
@@ -64,7 +75,8 @@ export function registerListOrders(server: McpServer): void {
         "customer and product. Each order shows its number, date, customer, number of lines and total. The result also " +
         "gives how many orders match in all and their revenue, so for totals you don't need to page through everything " +
         "(get_sales_summary is better for totals by month, product or customer). To see more, call again with next_cursor " +
-        "and the same filters; only page further when the user wants to see more orders.",
+        "and the same filters; only page further when the user wants to see more orders. In clients that show apps, the page opens as an " +
+        "interactive orders table the user can extend with Show more; you still get the same orders as text.",
       inputSchema,
       outputSchema,
       annotations: {
@@ -73,6 +85,7 @@ export function registerListOrders(server: McpServer): void {
         idempotentHint: true,
         openWorldHint: false,
       },
+      _meta: { ui: { resourceUri: ORDERS_TABLE.uri } },
     },
     async ({ from, to, customer, product, page_size, cursor }, ctx) => {
       const tenant = requireTenant(ctx);
@@ -86,6 +99,12 @@ export function registerListOrders(server: McpServer): void {
         page = await forTenant(tenant, (db) => listOrders(db, { from, to, customer, product }, pageSize, cursor));
       } catch (error) {
         return readFailure(error, "list orders");
+      }
+
+      // Pages are at most 50 orders, so this holds; if it ever didn't, a
+      // smaller page is the fix, not a result the host would cut off.
+      if (!fitsBudget(page)) {
+        return toolError(`This page of orders is too large to send. Call again with a smaller page_size (it was ${pageSize}).`);
       }
 
       const shown = page.orders.length;
