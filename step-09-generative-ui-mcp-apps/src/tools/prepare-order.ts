@@ -55,12 +55,12 @@ export function registerPrepareOrder(server: McpServer): void {
     {
       title: "Open the order form",
       description:
-        "Open an order form for the user's company, prefilled with any customer, date, products and quantities the user " +
-        "has mentioned, so the user can check and complete the order and place it themselves. It saves nothing. Use it " +
-        "when the user wants to enter, draft or fill in a new order, especially when details are missing or unclear. In " +
-        "clients that show apps, the form appears in the chat and places the order with create_order when the user clicks " +
-        "Place order; you also get the company's customers and products as text. Call create_order directly only when " +
-        "the user has already confirmed every detail of the order.",
+        "Open a form for the user to enter a new sales order for their company, prefilled with any customer, date, products and " +
+        "quantities they have mentioned. Use it whenever the user wants to create, enter, place, draft or record an order, " +
+        "unless they have already confirmed every detail in the chat (\"new order for Gamma Mart\", \"I need to put in an " +
+        "order\", \"order 3 tea and 2 rice for Alpha\"). It saves nothing: the user checks the form and clicks Place order, which " +
+        "calls create_order. You also get the company's customers and products as text, to help with names. To look at existing " +
+        "orders, use list_orders.",
       inputSchema,
       outputSchema,
       annotations: {

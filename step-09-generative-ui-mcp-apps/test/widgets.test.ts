@@ -278,3 +278,43 @@ describe("payload budget for the chart and the form", () => {
     expect(structuredSize(choices)).toBeLessThan(MAX_STRUCTURED_CHARS);
   });
 });
+
+describe("descriptions that route each request to the right widget", () => {
+  // The model only sees the descriptions when it chooses a tool, so each
+  // widget tool says what it is for and points to the other two. These checks
+  // keep those pointers from being lost in a later edit. (Whether the model
+  // really picks well is checked by hand in Claude and ChatGPT, with the test
+  // prompts from this step.)
+  async function descriptions(): Promise<Record<string, string>> {
+    const body = (await (await postMcp(ownerToken, "tools/list")).json()) as { result: { tools: { name: string; description?: string }[] } };
+    return Object.fromEntries(body.result.tools.map((tool) => [tool.name, tool.description ?? ""]));
+  }
+
+  it("each widget tool names its own kind of request and the other widget tools", async () => {
+    const d = await descriptions();
+    const routes: [tool: string, ownWords: RegExp, others: string[]][] = [
+      ["list_orders", /individual sales orders/, ["get_sales_summary", "prepare_order"]],
+      ["get_sales_summary", /trend.*ranking|chart/s, ["list_orders", "answer_business_question"]],
+      ["prepare_order", /enter a new sales order/, ["create_order", "list_orders"]],
+    ];
+    for (const [tool, ownWords, others] of routes) {
+      expect(d[tool], tool).toMatch(ownWords);
+      for (const other of others) expect(d[tool], `${tool} should point to ${other}`).toContain(other);
+    }
+  });
+
+  it("the tools that overlap with a widget tool send the model to it", async () => {
+    const d = await descriptions();
+    // Unconfirmed orders go to the form; the form's own call isn't repeated.
+    expect(d.create_order).toContain("prepare_order");
+    expect(d.create_order).toMatch(/don't call it again/);
+    // Monthly revenue and top products or customers go to the chart.
+    expect(d.answer_business_question).toContain("get_sales_summary");
+  });
+
+  it("stay short enough to keep the tool list small", async () => {
+    for (const [tool, text] of Object.entries(await descriptions())) {
+      expect(text.length, tool).toBeLessThanOrEqual(1_000);
+    }
+  });
+});

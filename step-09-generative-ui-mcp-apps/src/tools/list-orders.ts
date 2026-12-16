@@ -71,12 +71,13 @@ export function registerListOrders(server: McpServer): void {
     {
       title: "List orders",
       description:
-        "List the user's company's sales orders, newest first, one page at a time, with optional filters by date range, " +
-        "customer and product. Each order shows its number, date, customer, number of lines and total. The result also " +
-        "gives how many orders match in all and their revenue, so for totals you don't need to page through everything " +
-        "(get_sales_summary is better for totals by month, product or customer). To see more, call again with next_cursor " +
-        "and the same filters; only page further when the user wants to see more orders. In clients that show apps, the page opens as an " +
-        "interactive orders table the user can extend with Show more; you still get the same orders as text.",
+        "Show the user's company's individual sales orders: who bought, when, and the total of each. Use it when the user wants " +
+        "to see, list, find or look up orders (\"show me last week's orders\", \"what has Alpha Traders ordered?\", \"find the " +
+        "orders with tea\"), filtered by date range, customer or product. Newest first, one page at a time, with how many match " +
+        "in all and their revenue. In clients that show apps it opens as an orders table the user can scroll and extend with " +
+        "Show more, so reply with a short summary instead of repeating every row; page further with next_cursor (same filters) " +
+        "only when the user asks for more. For totals, trends or rankings, or anything to chart, use get_sales_summary; to " +
+        "enter a new order, use prepare_order.",
       inputSchema,
       outputSchema,
       annotations: {

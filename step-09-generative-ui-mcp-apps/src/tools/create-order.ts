@@ -68,7 +68,10 @@ export function registerCreateOrder(server: McpServer): void {
         "Record a new sales order for one of the user's company's existing customers, with one or more existing products " +
         "and quantities. Each line is priced at the product's current list price, and the server gives the order its " +
         "number (SO-...). The order and all its lines are saved together or not at all. Only call it when the user has " +
-        "asked to record an order and confirmed the customer, products and quantities: calling it twice records two orders.",
+        "asked to record an order and confirmed the customer, products and quantities in the chat: calling it twice records two " +
+        "orders. When anything is missing or unconfirmed, or the user wants to fill it in themselves, use prepare_order to open " +
+        "the order form instead. The form calls this tool itself when the user clicks Place order: don't call it again for " +
+        "that order.",
       inputSchema,
       outputSchema,
       annotations: {

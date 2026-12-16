@@ -26,21 +26,21 @@ export interface Widget {
 export const ORDERS_TABLE: Widget = {
   uri: "ui://stockroom/orders-table.html",
   name: "Orders table",
-  description: "An interactive table of the company's orders, for list_orders results, with a Show more button.",
+  description: "The orders table, shown for list_orders: individual orders (number, date, customer, lines, total) that the user can scroll and extend with Show more.",
   html: ordersTableHtml,
 };
 
 export const SALES_CHART: Widget = {
   uri: "ui://stockroom/sales-chart.html",
   name: "Sales chart",
-  description: "A chart of the company's revenue by month, product or customer, for get_sales_summary results.",
+  description: "The sales chart, shown for get_sales_summary: revenue as columns by month (a trend) or bars by product or customer (a ranking), with a switch between the three.",
   html: salesChartHtml,
 };
 
 export const ORDER_FORM: Widget = {
   uri: "ui://stockroom/order-form.html",
   name: "Order form",
-  description: "A form to check and place a new order, for prepare_order results. It places the order with create_order.",
+  description: "The order form, shown for prepare_order: the user picks the customer, date, products and quantities and clicks Place order, which calls create_order.",
   html: orderFormHtml,
 };
 

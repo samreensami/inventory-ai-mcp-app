@@ -45,11 +45,14 @@ export function registerGetSalesSummary(server: McpServer): void {
     {
       title: "Summarize sales",
       description:
-        "Summarize the user's company's sales for a period: the total number of orders, revenue and average order value, " +
-        "plus totals grouped by month, product or customer. Use it for questions like 'how did we do this quarter?' or " +
-        "'which products sold best last month?'. For a month view over a long period, set from/to so the months you " +
-        "need fit within the limit. To see individual orders, use list_orders. In clients that show apps, the result opens as a sales chart (columns by " +
-        "month, bars by product or customer) that the user can switch between month, product and customer.",
+        "Summarize the user's company's sales over a period as totals: orders, revenue and average order value, grouped by month " +
+        "(a trend), product or customer (a ranking). Use it when the user asks how sales are going, wants a trend, comparison or " +
+        "best sellers, or asks for a chart or graph (\"how did we do this quarter?\", \"chart revenue by month\", \"who are our top " +
+        "customers?\"). Pick group_by from the question: month for change over time, product or customer for who or what sold " +
+        "most. In clients that show apps it opens as a sales chart the user can switch between month, product and customer, so " +
+        "reply with the main points rather than every number. For a long month view, set from/to so the months fit the limit. " +
+        "To see individual orders, use list_orders; for other analyses (by category or city, inactive customers, price changes), " +
+        "use answer_business_question.",
       inputSchema,
       outputSchema,
       annotations: {

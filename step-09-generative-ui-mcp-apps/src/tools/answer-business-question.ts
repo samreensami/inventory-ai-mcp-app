@@ -46,8 +46,10 @@ export function registerAnswerBusinessQuestion(server: McpServer): void {
         "Answer a business question about the user's company's sales by running one of ten reviewed queries. " +
         "Pick the question that matches what the user asked, and set from/to for a period such as 'last month' " +
         "(work out the dates yourself). Amounts are in the company's currency, revenue is quantity times the " +
-        "price each item was actually sold at. If no question fits, say so instead of guessing; " +
-        "use describe_schema to explain the data instead.",
+        "price each item was actually sold at. For revenue by month or the top products or customers, prefer " +
+        "get_sales_summary, which also shows a chart; use this tool for the other questions (by category or city, " +
+        "order frequency, inactive customers, price changes, slow-moving products) or when the user wants the exact rows. " +
+        "If no question fits, say so instead of guessing; use describe_schema to explain the data instead.",
       inputSchema,
       outputSchema,
       annotations: {
