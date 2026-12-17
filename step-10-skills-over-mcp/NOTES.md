@@ -1,0 +1,1 @@
+- Migration 0010 adds `company_playbooks` (one row per company: sales targets, product terms and sign-off steps as JSON lists, under forced row-level security; the connector may only SELECT, INSERT and UPDATE), written by the admin-only `update_company_playbook` tool and served to members as the `company-playbook` skill.

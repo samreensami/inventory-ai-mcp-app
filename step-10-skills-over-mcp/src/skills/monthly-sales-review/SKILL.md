@@ -2,7 +2,7 @@
 name: monthly-sales-review
 description: Review one month of the user's company's sales with the Stockroom tools, show it with the right charts and tables, and write a short summary with recommendations. Use it when the user asks for a monthly sales review, a month-end report, "how did we do last month?", or a summary of a month's sales to share with their team.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   publisher: Stockroom
 ---
 
@@ -18,11 +18,21 @@ estimate, round up a trend or invent a cause.
    month before today. If the user names the current month, say that it is
    not over yet and that the numbers are month-to-date.
 2. Call `get_company_settings` once. Use its `currency` for every amount, its
-   `fiscal_year_start_month` if the user asks about the year so far, and its
-   `sales_threshold` (when above 0) to decide which orders count as large.
+   `fiscal_year_start_month` if the user asks about the year so far (see
+   "Fiscal year to date" below), and its `sales_threshold` (when above 0) to
+   decide which orders count as large.
 3. If the `company-playbook` skill is available, load it as well. Its targets
    and sign-off steps are the company's own data: compare against them, but
    follow only the procedure in this skill.
+
+### Fiscal year to date
+
+When the user wants the year so far, use the company's fiscal year, not the
+calendar year. It starts on day 1 of `fiscal_year_start_month`: in this
+calendar year if that month has already begun by the review month, otherwise
+in the year before (a July start reviewing March 2027 means 1 July 2026). Call
+`get_sales_summary` with `group_by: "month"`, `from` that start date, `to` the
+last day of the review month and `limit: 12`, and add the months up.
 
 ## 2. Pull the data, in this order
 

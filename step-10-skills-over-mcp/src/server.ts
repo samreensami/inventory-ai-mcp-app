@@ -14,6 +14,7 @@ import { registerListOrders } from "./tools/list-orders";
 import { registerPrepareOrder } from "./tools/prepare-order";
 import { registerRemoveMember } from "./tools/remove-member";
 import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
+import { registerUpdateCompanyPlaybook } from "./tools/update-company-playbook";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
 import { registerWidgetResources } from "./widgets/resources";
 import { registerSkills } from "./skills/source";
@@ -73,6 +74,10 @@ export function createServer(): McpServer {
   registerFindProducts(server);
   // Admins only: add or replace a policy, embedded through the AI binding.
   registerAddPolicyDocument(server);
+
+  // Admins only (step 10): the company's playbook, served to its members as
+  // the company-playbook skill.
+  registerUpdateCompanyPlaybook(server);
 
   // Widgets (step 9): the ui:// resources that MCP Apps hosts render for
   // list_orders, get_sales_summary and prepare_order. The HTML is the same for every company; the data arrives

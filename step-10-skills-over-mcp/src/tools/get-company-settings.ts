@@ -19,7 +19,7 @@ export function registerGetCompanySettings(server: McpServer): void {
       description:
         "Read the signed-in user's company settings: the currency its money is reported in (ISO 4217 code), the month its " +
         "fiscal year starts (1 = January), and its sales threshold (an order total at or above this counts as a large " +
-        "sale; 0 means none). Use these to report amounts in the right currency and to group sales by fiscal year.",
+        "sale; 0 means none). Report every amount in this currency.",
       inputSchema,
       outputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

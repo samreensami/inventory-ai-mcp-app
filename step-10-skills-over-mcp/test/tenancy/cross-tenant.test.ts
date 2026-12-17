@@ -9,6 +9,7 @@ import { describeSchema } from "../../src/sales/schema-info";
 import { GROUP_BY, salesSummary } from "../../src/sales/summary";
 import { recheckEnvelope } from "../../src/tenant/envelope";
 import { envelopeFor, tenantKey } from "../../src/tenant/names";
+import { skillUri } from "../../src/skills/source";
 import { WIDGETS } from "../../src/widgets/resources";
 import { BASE_URL, type TestUser, addMember, callTool, createUser, postMcp, postTool, removeMember, tokenFor } from "../helpers";
 import { type TestDb, ownerSql } from "../owner-db";
@@ -158,6 +159,8 @@ function attacksOn(target: Company): [tool: string, args: Record<string, unknown
     ["get_company_settings", {}],
     ["invite_member", { email: target.user.email }],
     ["remove_member", { email: target.user.email }],
+    // Step 10: writes only the caller's own playbook, whatever the terms name.
+    ["update_company_playbook", { product_terms: [{ product, terms: "Probe terms." }] }],
   ];
 }
 
@@ -465,5 +468,78 @@ describe("12: re-checking a tenant envelope before background work acts", () => 
     await ownerSql(`DELETE FROM tenants WHERE org_id = $1`, [gone.orgId]);
     const check = await recheckEnvelope({ orgId: gone.orgId, userId: gone.userId, requestId: crypto.randomUUID() });
     expect(check).toMatchObject({ ok: false, reason: "company not set up" });
+  });
+});
+
+describe("step 10: each company's playbook skill reaches only that company", () => {
+  const PLAYBOOK = skillUri("company-playbook");
+
+  /** Each company's playbook names only its own things, so any of them elsewhere is a leak. */
+  function playbookFor(self: Company): Record<string, unknown> {
+    return {
+      sales_targets: [{ metric: "revenue", period: "month", amount: 1000 }],
+      product_terms: [{ product: `${self.prefix} Widget`, terms: `${self.prefix} terms: minimum order 5.` }],
+      signoff_steps: [`${self.prefix} sign-off: the ${self.prefix} manager approves.`],
+    };
+  }
+
+  beforeAll(async () => {
+    // Set after the attacks above, which wrote other companies' names into each caller's own playbook.
+    for (const self of [A, B, C]) {
+      const body = await callTool(self.token, "update_company_playbook", playbookFor(self));
+      expect(body.result?.isError, textOf(body)).toBeFalsy();
+    }
+  });
+
+  async function skillsAs(self: Company) {
+    const json = async (method: string, params: Record<string, unknown> = {}, name?: string) =>
+      (await (await postMcp(self.token, method, params, name)).json()) as unknown;
+    return {
+      list: await json("skills/list"),
+      get: await json("skills/get", { uri: PLAYBOOK }),
+      read: await json("resources/read", { uri: PLAYBOOK }, PLAYBOOK),
+    };
+  }
+
+  for (const [selfName, others] of [
+    ["A", ["B", "C"]],
+    ["B", ["A", "C"]],
+    ["C", ["A", "B"]],
+  ] as const) {
+    it(`${selfName} sees only its own playbook through skills/list, skills/get and resources/read`, async () => {
+      const companies = { A: () => A, B: () => B, C: () => C };
+      const self = companies[selfName]();
+      const answers = await skillsAs(self);
+      for (const [method, answer] of Object.entries(answers)) {
+        expectNoLeak(`${selfName} ${method}`, answer, ...others.map((name) => companies[name]()));
+      }
+      // The control: get and read DO carry the caller's own playbook.
+      expectOwn(`${selfName} skills/get + resources/read`, answers.read, self, `${self.prefix} sign-off`);
+      expect(JSON.stringify(answers.list)).toContain(PLAYBOOK);
+    });
+  }
+
+  it("the URI names no company, so there is nothing to ask for: the same URI gives each caller their own", async () => {
+    const readAs = async (self: Company) =>
+      JSON.stringify(await (await postMcp(self.token, "resources/read", { uri: PLAYBOOK }, PLAYBOOK)).json());
+    expect(await readAs(A)).toContain("Amber sign-off");
+    expect(await readAs(C)).toContain("Cobalt sign-off");
+    expect(PLAYBOOK).not.toMatch(new RegExp([A, B, C].map((c) => c.user.orgId).join("|")));
+  });
+
+  it("B's playbook lives only in its own database", async () => {
+    const count = `SELECT count(*)::int AS n FROM company_playbooks WHERE org_id = $1`;
+    expect(await ownerSql(count, [B.user.orgId])).toEqual([{ n: 0 }]);
+    expect(await ownerSql(count, [B.user.orgId], "northwind")).toEqual([{ n: 1 }]);
+  });
+
+  it("a member of A can't write A's playbook, and an admin of A can't reach C's", async () => {
+    const helper = await createUser("Playbook helper");
+    await addMember(helper, A.user.orgId, "member");
+    const asMember = await callTool(await tokenFor(helper, { orgId: A.user.orgId }), "update_company_playbook", { signoff_steps: ["Hijack."] });
+    expect(asMember.result?.isError).toBe(true);
+    // A token for a company the user isn't in is refused before any tool runs.
+    expect((await postMcp(await tokenFor(A.user, { orgId: C.user.orgId }), "skills/get", { uri: PLAYBOOK })).status).not.toBe(200);
+    expect(JSON.stringify(await (await postMcp(C.token, "resources/read", { uri: PLAYBOOK }, PLAYBOOK)).json())).not.toContain("Hijack.");
   });
 });

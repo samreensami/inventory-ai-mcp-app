@@ -48,6 +48,7 @@ describe("the Worker's database role", () => {
       "company_settings",
       "policy_documents",
       "policy_passages",
+      "company_playbooks",
     ];
     const kinds = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"];
     const rows = await ownerSql<{ table: string; privilege: string }>(
@@ -59,6 +60,10 @@ describe("the Worker's database role", () => {
     );
     expect(rows.map((r) => `${r.table} ${r.privilege}`)).toEqual([
       "categories SELECT",
+      // Step 10: the playbook is read by members (its skill) and written by admins (the tool checks the role).
+      "company_playbooks INSERT",
+      "company_playbooks SELECT",
+      "company_playbooks UPDATE",
       // Step 7: settings are read by members and written by admins (the tool checks the role).
       "company_settings INSERT",
       "company_settings SELECT",
@@ -111,8 +116,9 @@ describe("row-level security", () => {
     const tables = await ownerSql<{ table: string; enabled: boolean; forced: boolean }>(
       `SELECT "table", enabled, forced FROM (${COMPANY_TABLES}) t ORDER BY 1`,
     );
-    // 10 from step 6, tenants and company_settings (step 7), policy_documents and policy_passages (step 8)
-    expect(tables.length).toBe(14);
+    // 10 from step 6, tenants and company_settings (step 7), policy_documents and policy_passages (step 8),
+    // company_playbooks (step 10)
+    expect(tables.length).toBe(15);
     expect(tables.filter((t) => !t.enabled || !t.forced).map((t) => t.table)).toEqual([]);
   });
 

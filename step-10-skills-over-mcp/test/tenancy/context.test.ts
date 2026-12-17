@@ -28,6 +28,8 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   // Step 9: opens the order form.
   prepare_order: {},
   add_policy_document: { document_id: "discounts", text: "# Discounts\n1. Up to 10% off." },
+  // Step 10: the company playbook.
+  update_company_playbook: { signoff_steps: ["The sales manager approves orders over the threshold."] },
 };
 
 /**

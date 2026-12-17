@@ -247,12 +247,21 @@ describe("tools/list", () => {
         "add_policy_document",
         // Step 9: opens the order form.
         "prepare_order",
+        // Step 10: the company playbook, served as a skill.
+        "update_company_playbook",
       ].sort(),
     );
-    // Writes: an order, the settings, an invitation, a removal, a policy.
-    const WRITES = new Set(["create_order", "update_company_settings", "invite_member", "remove_member", "add_policy_document"]);
-    // Destructive: replaces old settings or an old policy, or takes someone's access away.
-    const DESTRUCTIVE = new Set(["update_company_settings", "remove_member", "add_policy_document"]);
+    // Writes: an order, the settings, an invitation, a removal, a policy, the playbook.
+    const WRITES = new Set([
+      "create_order",
+      "update_company_settings",
+      "invite_member",
+      "remove_member",
+      "add_policy_document",
+      "update_company_playbook",
+    ]);
+    // Destructive: replaces old settings, an old policy or an old playbook, or takes someone's access away.
+    const DESTRUCTIVE = new Set(["update_company_settings", "remove_member", "add_policy_document", "update_company_playbook"]);
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(!WRITES.has(tool.name));
       expect(tool.annotations?.destructiveHint, tool.name).toBe(DESTRUCTIVE.has(tool.name));

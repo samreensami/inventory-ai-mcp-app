@@ -7,9 +7,10 @@
 // What it can't decide for us is WHICH skills a caller may see and how the
 // answers may be cached, so we give it our own SkillSource:
 //
-//   * Every method resolves the tenant from the verified token first. Today
-//     the only skill is shared, but step 10's company-playbook skill is built
-//     per company from that same context, never from a URI or other input.
+//   * Every method resolves the tenant from the verified token first. The
+//     company-playbook skill is built for THAT company, from its playbook in
+//     its own database. Every company's playbook has the same URI, so no URI
+//     names another company's, and none is ever read from a URI or other input.
 //   * Every answer is cacheScope "private" with ttlMs 0. A server has ONE
 //     skills extension, so one cache hint covers every skill it serves; as
 //     soon as one skill depends on the caller, none may sit in a shared cache.
@@ -22,7 +23,9 @@
 // no version field; metadata.version in SKILL.md is for people).
 import type { McpServer } from "@modelcontextprotocol/server";
 import { SkillsExtension, skillEntry, type Skill, type SkillSource } from "@modelcontextprotocol/server/ext/skills";
-import { requireTenant } from "../tenant/context";
+import { getPlaybook } from "../company/playbook";
+import { type TenantContext, requireTenant } from "../tenant/context";
+import { PLAYBOOK_SKILL, renderPlaybookSkill } from "./company-playbook";
 import monthlySalesReviewSkill from "./monthly-sales-review/SKILL.md?raw";
 import monthlySalesReviewWidgets from "./monthly-sales-review/references/widgets.md?raw";
 
@@ -66,20 +69,46 @@ function sharedFile(uri: string): string | undefined {
   return undefined;
 }
 
+const PLAYBOOK_URI = skillUri(PLAYBOOK_SKILL);
+
+/** The caller's company's playbook, as SKILL.md text: built fresh on every call, from its own database. */
+async function playbookText(tenant: TenantContext): Promise<string> {
+  return renderPlaybookSkill(await getPlaybook(tenant));
+}
+
+/** The playbook's entry. Its digest comes from this request's text, so it changes whenever the playbook does. */
+async function playbookEntry(tenant: TenantContext): Promise<Skill> {
+  return skillEntry(`${SKILL_PREFIX}/${PLAYBOOK_SKILL}`, { "SKILL.md": await playbookText(tenant) }, { baseUri: BASE_URI });
+}
+
 const source: SkillSource = {
   async list(_params, ctx) {
-    requireTenant(ctx);
-    // A handful of skills: one page, no cursor.
-    return { skills: await getSharedEntries() };
+    const tenant = requireTenant(ctx);
+    const shared = await getSharedEntries();
+    try {
+      // A handful of skills: one page, no cursor.
+      return { skills: [...shared, await playbookEntry(tenant)] };
+    } catch {
+      // The spec allows a partial listing, and a client still loads a skill
+      // by URI (skills/get). So a database that doesn't answer costs only the
+      // playbook's entry in this list, never the shared skill.
+      console.error(`org:${tenant.orgId} request:${tenant.requestId} skills/list without the playbook: its database did not answer`);
+      return { skills: [...shared] };
+    }
   },
 
   async get(uri, ctx) {
-    requireTenant(ctx);
+    const tenant = requireTenant(ctx);
+    if (uri === PLAYBOOK_URI) return playbookEntry(tenant);
     return (await getSharedEntries()).find((skill) => skill.uri === uri);
   },
 
   async read(uri, ctx) {
-    requireTenant(ctx);
+    const tenant = requireTenant(ctx);
+    // Read again, not remembered from skills/get: if an admin changed the
+    // playbook in between, the digest won't match and the client asks for
+    // the entry again, as the spec requires.
+    if (uri === PLAYBOOK_URI) return { text: await playbookText(tenant), mimeType: "text/markdown" };
     const text = sharedFile(uri);
     return text === undefined ? undefined : { text, mimeType: "text/markdown" };
   },
