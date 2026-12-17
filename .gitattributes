@@ -1,0 +1,4 @@
+# Skill files are served byte for byte, and clients check each file's SHA-256
+# digest. Keep them LF on every machine, so a deploy from Windows serves the
+# same digests as one from macOS or CI and nobody is asked to re-approve.
+step-*/src/skills/**/*.md text eol=lf

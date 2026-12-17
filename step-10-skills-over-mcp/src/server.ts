@@ -16,6 +16,7 @@ import { registerRemoveMember } from "./tools/remove-member";
 import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
 import { registerWidgetResources } from "./widgets/resources";
+import { registerSkills } from "./skills/source";
 
 // Every list and read result here depends on who is asking, so none of it may
 // sit in a shared cache where one company's answer could reach another.
@@ -77,6 +78,11 @@ export function createServer(): McpServer {
   // list_orders, get_sales_summary and prepare_order. The HTML is the same for every company; the data arrives
   // only in tool results, each checked against the caller's company.
   registerWidgetResources(server);
+
+  // Skills over MCP (step 10): know-how that teaches the model to use the
+  // tools above for a whole task. Served through skills/list, skills/get and
+  // resources/read on skill:// URIs, all private to the caller (src/skills/source.ts).
+  registerSkills(server);
 
   return server;
 }
