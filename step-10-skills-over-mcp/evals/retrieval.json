@@ -1,0 +1,18 @@
+{
+  "about": "The retrieval question set (book lesson 19.15). Six questions per company, in a user's own words: five the policies answer, each with the document and line that answers it, and one off-topic question the search must abstain on. The same first question is asked by both companies, and each must get its own rule. npm test runs it with the test embedder (test/retrieval.test.ts); npm run eval:retrieval runs it with bge-m3. Never lower a minimum to make a build pass: fix the retrieval.",
+  "minimum": { "found_in_top_3": 10, "correct_abstentions": 2 },
+  "questions": [
+    { "id": "s1", "company": "shared-company", "question": "How much off can I give a customer without asking my manager?", "expect": { "document_id": "discounts", "line": 4 } },
+    { "id": "s2", "company": "shared-company", "question": "Is there an extra reduction for big wholesale orders?", "expect": { "document_id": "discounts", "line": 8 } },
+    { "id": "s3", "company": "shared-company", "question": "A customer opened a bag of atta. Can they send it back?", "expect": { "document_id": "returns", "line": 5 } },
+    { "id": "s4", "company": "shared-company", "question": "A delivery arrived broken. How long does the buyer have to tell us?", "expect": { "document_id": "returns", "line": 6 } },
+    { "id": "s5", "company": "shared-company", "question": "How many days do approved customers get to pay an invoice?", "expect": { "document_id": "credit-terms", "line": 4 } },
+    { "id": "s6", "company": "shared-company", "question": "What will the weather be like in Lahore tomorrow?", "expect": "abstain" },
+    { "id": "n1", "company": "northwind", "question": "How much off can I give a customer without asking my manager?", "expect": { "document_id": "discounts", "line": 4 } },
+    { "id": "n2", "company": "northwind", "question": "Can I add my own discount on top of a store promotion?", "expect": { "document_id": "discounts", "line": 8 } },
+    { "id": "n3", "company": "northwind", "question": "A shopper wants to return something but lost the receipt. What do they get?", "expect": { "document_id": "returns", "line": 6 } },
+    { "id": "n4", "company": "northwind", "question": "How many days do business customers get to pay an invoice?", "expect": { "document_id": "credit-terms", "line": 4 } },
+    { "id": "n5", "company": "northwind", "question": "Do we charge anything extra when a bill is paid late?", "expect": { "document_id": "credit-terms", "line": 7 } },
+    { "id": "n6", "company": "northwind", "question": "Who won the cricket world cup in 2011?", "expect": "abstain" }
+  ]
+}
