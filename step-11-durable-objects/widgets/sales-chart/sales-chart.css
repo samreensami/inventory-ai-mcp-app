@@ -1,0 +1,130 @@
+.chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px;
+}
+
+.chart-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.chart-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin: 0;
+}
+
+.chart-totals dt {
+  color: var(--sr-text-muted);
+  font-size: var(--sr-text-sm);
+}
+
+.chart-totals dd {
+  margin: 0;
+  font-size: var(--font-heading-sm-size, 18px);
+  font-weight: var(--font-weight-semibold, 600);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-period {
+  margin: 0;
+  color: var(--sr-text-muted);
+  font-size: var(--sr-text-sm);
+}
+
+.chart-switch {
+  display: inline-flex;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+  overflow: hidden;
+}
+
+.chart-switch button {
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  color: var(--sr-text-muted);
+  font: inherit;
+  font-size: var(--sr-text-sm);
+  cursor: pointer;
+}
+
+.chart-switch button[aria-pressed="true"] {
+  background: var(--sr-bg-muted);
+  color: var(--sr-text);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.chart-switch button:focus-visible {
+  outline: 2px solid var(--sr-accent);
+  outline-offset: -2px;
+}
+
+.chart-switch button:disabled {
+  cursor: default;
+}
+
+.chart-svg {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.chart-bar {
+  fill: var(--sr-accent);
+}
+
+.chart-grid {
+  stroke: var(--sr-border);
+  stroke-width: 1;
+}
+
+.chart-axis {
+  fill: var(--sr-text-muted);
+  font-size: 11px;
+  font-family: var(--sr-font);
+}
+
+.ranked {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--sr-text-sm);
+}
+
+.ranked li {
+  display: grid;
+  grid-template-columns: minmax(8ch, 34%) 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.ranked-label {
+  overflow-wrap: anywhere;
+}
+
+.ranked-track {
+  height: 10px;
+  border-radius: var(--border-radius-full, 999px);
+  background: var(--sr-bg-muted);
+}
+
+.ranked-bar {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sr-accent);
+}
+
+.ranked-value {
+  font-variant-numeric: tabular-nums;
+}
