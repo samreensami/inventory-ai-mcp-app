@@ -50,17 +50,20 @@ export default defineConfig({
       // (your dev branch, as the connector; see .dev.vars.example).
       HYPERDRIVE: bindings.hyperdrive({
         // learn-mcp-step-11-db, for the step-11 branch (step 10 keeps its own config).
-        // TODO: still step 10's config. Replace with the learn-mcp-step-11-db ID before deploying.
-        id: "603dd2471e804071a69110d37bacb15f",
+        id: "e38d2071e554435080b9d8e877da6886",
       }),
       // Northwind Retail, the enterprise tier: its OWN Neon project
-      // (stockroom-tenant-northwind, branch step-11) as stockroom_connector,
-      // caching off. The tenant router (src/db/tenant.ts) sends Northwind's
-      // queries here because its row in the tenants table names this binding.
+      // (stockroom-tenant-northwind) as stockroom_connector, caching off. The
+      // tenant router (src/db/tenant.ts) sends Northwind's queries here because
+      // its row in the tenants table names this binding.
       // Locally: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_TENANT_NORTHWIND.
       HYPERDRIVE_TENANT_NORTHWIND: bindings.hyperdrive({
-        // learn-mcp-step-11-tenant-northwind
-        // TODO: still step 10's config. Replace with the learn-mcp-step-11-tenant-northwind ID before deploying.
+        // SHARED WITH STEP 10 ON PURPOSE: learn-mcp-step-10-tenant-northwind,
+        // which points at Northwind's step-10 branch. The account is at its limit
+        // of 10 Hyperdrive configs, every other one is bound by a live step, and
+        // step 11 adds no Neon migrations, so step 11 reuses it rather than
+        // retiring an earlier step. See NOTES.md ("Hyperdrive: Northwind shares
+        // step 10's config"). A later step that migrates Northwind needs its own.
         id: "311e2d76d33949f4a706c82828513705",
       }),
 

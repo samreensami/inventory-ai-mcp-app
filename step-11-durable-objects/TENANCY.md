@@ -273,7 +273,7 @@ Every script read only the file it was given. No connection string, password or 
 
    Then `npm run db:migrate:all -- --dev`: shared dev branch, applied 0007.
 3. **Connector password:** `npm run db:connector-password -- --env-file .dev.vars.tenant-northwind` wrote `CONNECTOR_DATABASE_URL` into that file. It was checked to use the `stockroom_connector` role on `ep-bold-leaf-biobbo6r`.
-4. **Hyperdrive config:** `npm run hyperdrive:create -- --env-file .dev.vars.tenant-northwind --name learn-mcp-step-11-tenant-northwind` created the config with caching off. In step 7 its ID went in `wrangler.jsonc`; step 8 has its own config, with its ID in `cloudflare.config.ts`, as binding `HYPERDRIVE_TENANT_NORTHWIND`.
+4. **Hyperdrive config:** `npm run hyperdrive:create -- --env-file .dev.vars.tenant-northwind --name learn-mcp-step-11-tenant-northwind` created the config with caching off. In step 7 its ID went in `wrangler.jsonc`; step 8 has its own config, with its ID in `cloudflare.config.ts`, as binding `HYPERDRIVE_TENANT_NORTHWIND`. **Step 11 is the exception:** the account reached its limit of 10 Hyperdrive configs, so step 11 binds step 10's `learn-mcp-step-10-tenant-northwind` (Northwind's `step-10` branch) instead of creating its own; see NOTES.md.
 5. **Tests:** `npm run typecheck` and `npm test` both pass. They run against two local databases, with the second one standing in for Northwind's project.
 
 ### Still to do, in order
@@ -309,7 +309,7 @@ Every script read only the file it was given. No connection string, password or 
 
 ### What you do afterwards
 
-- **Before deploying,** check that both Hyperdrive configs, `learn-mcp-step-11-db` and `learn-mcp-step-11-tenant-northwind`, are listed with caching disabled, in the Cloudflare dashboard under **Hyperdrive**.
+- **Before deploying,** check that both Hyperdrive configs, `learn-mcp-step-11-db` and `learn-mcp-step-10-tenant-northwind` (shared with step 10, see NOTES.md), are listed with caching disabled, in the Cloudflare dashboard under **Hyperdrive**.
 - **Demo rows in Northwind's project.** Migrations 0001 and 0004 load the fictional `demo-company` sample sales into every database, Northwind's included. The seed script copies them from there. Row-level security keeps them invisible to Northwind's users. Delete them as the owner if a client's silo must hold only its own rows.
 - **When step 7's grade is in,** delete the tenant project's old branches as `docs/costs-and-cleanup.md` describes. Delete the whole project only when you no longer need the enterprise demo.
 - **Pass the existing warning on.** The `db:connector-password` script warns that it can't clear `pg_stat_statements`, so the owner role may briefly see the `ALTER ROLE` text there. This applies to the new project as well.
