@@ -36,13 +36,11 @@ Both seeded with the demo sales (140 orders). Sales policies are not embedded in
 
 - **Claude:** Skills over MCP is in public beta (announced 24 November 2026), and both skills worked here.
 - **ChatGPT:** the MCP client matrix lists Skills as "Partial". The playbook tool and widgets worked; the tool descriptions still carry every per-call rule for clients that don't load skills.
+- **What ChatGPT did here:** it called `update_company_playbook` and the sales tools, and the sales chart opened. ChatGPT used the tools; skill loading not confirmed.
 - **Gap:** a client without skills never sees the playbook's sign-off steps. A read-only `get_company_playbook` tool would close it.
 
 ## Reflection
 
-- **What I learned:** a skill is served like a resource, but trusted like code: the client approves a manifest of digests, so the server must make the digest change whenever the content does, and treat company text as data.
-- **Hard, and how I got past it:** keeping secrets out of the chat while setting up step 10 (a connection string got printed once and I reset that password), and fitting a per-company skill into one extension with one cache setting. I made every skill private and built the playbook from the token on each request.
-- **Next, on my own:** add a read-only `get_company_playbook` tool for clients without skills, and test how each client shows the re-approval prompt.
-- **Hard, and how I got past it:** ChatGPT first reused my old sign-in cookie and connected with email 1 instead of email 2. I deleted the site data, disconnected, and signed up again with email 2. Its token also expired overnight, so I reconnected. Keeping secrets out of the chat was hard too: one check printed a Northwind dev password into my local Claude Code chat. It was a dev branch and never left my machine, so I chose not to reset it, but I learned to only allow true/false checks.
 - **What I learned:** tools are actions, skills are procedures; progressive disclosure keeps context small; a digest change makes the client ask for approval again; company text must stay data, never instructions. Claude recognised my prompt-injection test and refused to save it.
+- **Hard, and how I got past it:** ChatGPT first reused my old sign-in cookie and connected with email 1 instead of email 2, so I deleted the site data, disconnected and signed up again with email 2, and reconnected when its token expired overnight. Keeping secrets out of the chat was hard too: a check printed a Northwind dev-branch password into my Claude Code chat. It was a dev branch and I chose not to reset it; I now only allow true/false checks.
 - **Next, on my own:** add a read-only `get_company_playbook` tool for clients without skills, and test how each client shows the re-approval prompt.
