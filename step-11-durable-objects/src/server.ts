@@ -17,6 +17,7 @@ import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
 import { registerUpdateCompanyPlaybook } from "./tools/update-company-playbook";
 import { registerUpdateCompanySettings } from "./tools/update-company-settings";
 import { registerWidgetResources } from "./widgets/resources";
+import { registerDraftTools } from "./tools/drafts";
 import { registerSkills } from "./skills/source";
 
 // Every list and read result here depends on who is asking, so none of it may
@@ -78,6 +79,10 @@ export function createServer(): McpServer {
   // Admins only (step 10): the company's playbook, served to its members as
   // the company-playbook skill.
   registerUpdateCompanyPlaybook(server);
+
+  // Step 11: a draft order built over several messages, kept in the user's own
+  // UserState Durable Object, then saved in Neon by submit_draft.
+  registerDraftTools(server);
 
   // Widgets (step 9): the ui:// resources that MCP Apps hosts render for
   // list_orders, get_sales_summary and prepare_order. The HTML is the same for every company; the data arrives

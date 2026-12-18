@@ -1,3 +1,4 @@
+import { checkWriteLimit } from "../state/client";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { hasScope, requireTenant } from "../tenant/context";
@@ -6,16 +7,16 @@ import { createOrder } from "../sales/orders";
 import { missingScope, toolError } from "./errors";
 
 /** Today in UTC, worked out in code rather than with current_date in SQL. */
-function todayUtc(): string {
+export function todayUtc(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
 /** A day after today in UTC: a user east of UTC may already be in tomorrow. */
-function latestAllowedDate(): string {
+export function latestAllowedDate(): string {
   return new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-const itemSchema = z.object({
+export const itemSchema = z.object({
   product: z.string().trim().min(1).max(200).describe("The product's exact name, as list_orders or get_sales_summary show it."),
   quantity: z.number().int().min(1).max(10_000).describe("How many units, 1 to 10,000."),
 });
@@ -41,7 +42,7 @@ const inputSchema = z.strictObject({
     .describe("The products and quantities, 1 to 50 lines, each product once."),
 });
 
-const outputSchema = z.object({
+export const orderOutputSchema = z.object({
   order_id: z.string(),
   order_no: z.string(),
   order_date: z.string(),
@@ -73,7 +74,7 @@ export function registerCreateOrder(server: McpServer): void {
         "the order form instead. The form calls this tool itself when the user clicks Place order: don't call it again for " +
         "that order.",
       inputSchema,
-      outputSchema,
+      outputSchema: orderOutputSchema,
       annotations: {
         readOnlyHint: false,
         // It adds an order and changes nothing that already exists.
@@ -85,6 +86,9 @@ export function registerCreateOrder(server: McpServer): void {
     },
     async ({ customer, order_date, items }, ctx) => {
       const tenant = requireTenant(ctx);
+      // Step 11: at most 20 write calls per user per minute (src/state/client.ts).
+      const limited = await checkWriteLimit(tenant);
+      if (limited) return limited;
       // The scope says this app may write; every member of the company may
       // record orders, so there is no role check beyond membership.
       if (!hasScope(tenant, "sales:write")) return missingScope("sales:write", "create orders");

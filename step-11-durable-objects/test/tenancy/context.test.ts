@@ -30,6 +30,11 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   add_policy_document: { document_id: "discounts", text: "# Discounts\n1. Up to 10% off." },
   // Step 10: the company playbook.
   update_company_playbook: { signoff_steps: ["The sales manager approves orders over the threshold."] },
+  // Step 11: the draft order, in the caller's own UserState object.
+  add_to_draft: { items: [{ product: "Rice 5kg", quantity: 1 }] },
+  view_draft: {},
+  clear_draft: {},
+  submit_draft: {},
 };
 
 /**

@@ -1,3 +1,4 @@
+import { checkWriteLimit } from "../state/client";
 import { env } from "cloudflare:workers";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -61,6 +62,9 @@ export function registerAddPolicyDocument(server: McpServer): void {
     },
     async ({ document_id, text }, ctx) => {
       const tenant = requireTenant(ctx);
+      // Step 11: at most 20 write calls per user per minute (src/state/client.ts).
+      const limited = await checkWriteLimit(tenant);
+      if (limited) return limited;
       if (tenant.role !== "admin") {
         return forbidden(
           "only company admins can add or replace sales policies. You are a member of this company, not an admin. " +

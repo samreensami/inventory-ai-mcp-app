@@ -1,3 +1,4 @@
+import { checkWriteLimit } from "../state/client";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { settingsSchema, updateSettings } from "../company/settings";
@@ -58,6 +59,9 @@ export function registerUpdateCompanySettings(server: McpServer): void {
     },
     async (changes, ctx) => {
       const tenant = requireTenant(ctx);
+      // Step 11: at most 20 write calls per user per minute (src/state/client.ts).
+      const limited = await checkWriteLimit(tenant);
+      if (limited) return limited;
       // The ROLE (fresh from D1 on this request) says what this person may do;
       // the SCOPE says what they let this app do.
       if (tenant.role !== "admin") {

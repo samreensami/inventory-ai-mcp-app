@@ -20,6 +20,9 @@ const FORBIDDEN: [what: string, pattern: RegExp][] = [
   ["a Hyperdrive binding", /\bHYPERDRIVE\w*/],
   ["the company's database binding", /\bdatabaseBinding\b/],
   ["the tier", /\.tier\b/],
+  // Step 11: tools reach a Durable Object only through userStateFor() (src/state/client.ts),
+  // which names it from the verified company and user, never from input.
+  ["a Durable Object name or namespace", /\b(getByName|idFromName|idFromString|newUniqueId)\b|exports\.UserState/],
 ];
 
 describe("tools and queries never pick a database themselves", () => {

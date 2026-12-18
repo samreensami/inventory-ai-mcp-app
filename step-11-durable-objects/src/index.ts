@@ -7,6 +7,9 @@ import { claimsSchema } from "./auth/identity";
 import { findRole } from "./auth/memberships";
 import { acceptInvitationPage, consentPage, selectCompanyPage, signInPage } from "./auth/pages";
 import { createServer } from "./server";
+// Step 11: the Durable Object class, exported so the runtime can run it
+// (declared in cloudflare.config.ts with exports.durableObject).
+export { UserState } from "./state/user-state";
 import { DatabaseUnavailableError, findPlacement } from "./db/tenant";
 import { type TenantContext, toAuthInfo } from "./tenant/context";
 

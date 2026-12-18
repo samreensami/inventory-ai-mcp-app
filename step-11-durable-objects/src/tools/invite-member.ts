@@ -1,3 +1,4 @@
+import { checkWriteLimit } from "../state/client";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
@@ -36,6 +37,9 @@ export function registerInviteMember(server: McpServer): void {
     },
     async ({ email, role }, ctx) => {
       const tenant = requireTenant(ctx);
+      // Step 11: at most 20 write calls per user per minute (src/state/client.ts).
+      const limited = await checkWriteLimit(tenant);
+      if (limited) return limited;
       if (tenant.role !== "admin") {
         return forbidden("only company admins can invite people. You are a member of this company, not an admin.");
       }

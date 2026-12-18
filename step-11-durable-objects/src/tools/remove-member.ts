@@ -1,3 +1,4 @@
+import { checkWriteLimit } from "../state/client";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { MemberError, removeMember } from "../company/members";
@@ -28,6 +29,9 @@ export function registerRemoveMember(server: McpServer): void {
     },
     async ({ email }, ctx) => {
       const tenant = requireTenant(ctx);
+      // Step 11: at most 20 write calls per user per minute (src/state/client.ts).
+      const limited = await checkWriteLimit(tenant);
+      if (limited) return limited;
       if (tenant.role !== "admin") {
         return forbidden("only company admins can remove people. You are a member of this company, not an admin.");
       }

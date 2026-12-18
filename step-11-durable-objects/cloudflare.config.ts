@@ -2,7 +2,7 @@
 // Vite plugin. Converted from step 7's wrangler.jsonc with `cf migrate`.
 // It is committed, so it holds IDs and names only: never a connection string
 // or a secret.
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, exports } from "cf/config";
 // Imported (not named by path) so TypeScript infers the Worker's exports,
 // such as `exports.default` in the tests, from the module itself.
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
@@ -17,6 +17,14 @@ export default defineConfig({
     compatibilityDate: "2026-12-18",
     observability: {
       enabled: true,
+    },
+    exports: {
+      default: exports.worker(),
+      // Step 11: one UserState object per user per company (src/state/user-state.ts),
+      // on SQLite-backed storage. The Worker reaches its own class through
+      // ctx.exports.UserState (the binding the CLI creates for an exported class),
+      // only via userStateFor() in src/state/client.ts.
+      UserState: exports.durableObject({ storage: "sqlite" }),
     },
     env: {
       // The public URL of the deployed Worker: Better Auth's base URL, the OAuth

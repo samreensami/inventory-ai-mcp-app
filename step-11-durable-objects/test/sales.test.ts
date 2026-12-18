@@ -249,6 +249,11 @@ describe("tools/list", () => {
         "prepare_order",
         // Step 10: the company playbook, served as a skill.
         "update_company_playbook",
+        // Step 11: the draft order, kept in the user's UserState Durable Object.
+        "add_to_draft",
+        "view_draft",
+        "clear_draft",
+        "submit_draft",
       ].sort(),
     );
     // Writes: an order, the settings, an invitation, a removal, a policy, the playbook.
@@ -259,14 +264,18 @@ describe("tools/list", () => {
       "remove_member",
       "add_policy_document",
       "update_company_playbook",
+      "add_to_draft",
+      "clear_draft",
+      "submit_draft",
     ]);
     // Destructive: replaces old settings, an old policy or an old playbook, or takes someone's access away.
-    const DESTRUCTIVE = new Set(["update_company_settings", "remove_member", "add_policy_document", "update_company_playbook"]);
+    const DESTRUCTIVE = new Set(["update_company_settings", "remove_member", "add_policy_document", "update_company_playbook", "clear_draft"]);
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(!WRITES.has(tool.name));
       expect(tool.annotations?.destructiveHint, tool.name).toBe(DESTRUCTIVE.has(tool.name));
-      // Only create_order makes something new on every call.
-      expect(tool.annotations?.idempotentHint, tool.name).toBe(tool.name !== "create_order");
+      // create_order makes a new order on every call; add_to_draft adds the quantities again.
+      // submit_draft IS idempotent: a repeat returns the order it already saved.
+      expect(tool.annotations?.idempotentHint, tool.name).toBe(!["create_order", "add_to_draft"].includes(tool.name));
     }
   });
 });
