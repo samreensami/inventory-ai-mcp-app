@@ -2,8 +2,8 @@
 
 # Step 11 notes: Durable Objects
 
-Route: Semester edition / On my own / FDE Hackathon   (keep one)
-Hours: in class ___ · at home ___ · total ___
+Route:FDE Hackathon
+Hours:total about 9
 
 ## What I built and how to run it
 
@@ -48,10 +48,6 @@ Both companies got SO-1141 because order numbers are per company (each has the s
 ### Server dates are UTC
 
 All dates and times on the server are UTC: an order or draft with no date uses today's date in UTC, a future date means more than one day after today in UTC, draft `updated_at` times are ISO timestamps in UTC, and the 24-hour clean-up and the one-minute rate-limit window are measured on the server's UTC clock. `compatibilityDate` is 2026-12-18, the day step 11 was created in UTC.
-
-## Practice
-
-Practice:
 
 ## Reflection
 
