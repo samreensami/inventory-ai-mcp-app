@@ -9,6 +9,7 @@ import { POLICY_QUERIES } from "../src/search/policies";
 import { PRODUCT_QUERIES } from "../src/search/products";
 import { GROUP_BY, salesSummary } from "../src/sales/summary";
 import { ORDER_FORM_QUERIES, orderChoices } from "../src/sales/order-form";
+import { IMPORT_QUERIES } from "../src/imports/store";
 import { type TestUser, createUser } from "./helpers";
 import { withoutRowLevelSecurity } from "./owner-db";
 import { seedFixture } from "./sales-fixture";
@@ -81,7 +82,7 @@ it("query check 1: create_order finds only the company's own customers, with row
 });
 
 describe("query check 2: every query text that reads a company table has `org_id = $1`", () => {
-  const COMPANY_TABLE = /\b(FROM|JOIN)\s+(staging\.)?(categories|customers|products|orders|order_items|flat_sales|policy_documents|policy_passages)\b/i;
+  const COMPANY_TABLE = /\b(FROM|JOIN)\s+(staging\.)?(categories|customers|products|orders|order_items|flat_sales|policy_documents|policy_passages|imports|import_rows)\b/i;
   const texts: [string, string][] = [
     ...Object.entries(QUESTIONS).map(([name, q]): [string, string] => [`QUESTIONS.${name}`, q.sql]),
     ...Object.entries(COMPARISONS).flatMap(([name, c]): [string, string][] => [
@@ -95,6 +96,8 @@ describe("query check 2: every query text that reads a company table has `org_id
     // Step 8: searching passages and products by meaning.
     ...Object.entries(POLICY_QUERIES).map(([name, sql]): [string, string] => [`POLICY_QUERIES.${name}`, sql]),
     ...Object.entries(PRODUCT_QUERIES).map(([name, sql]): [string, string] => [`PRODUCT_QUERIES.${name}`, sql]),
+    // Step 12: the import tables.
+    ...Object.entries(IMPORT_QUERIES).map(([name, sql]): [string, string] => [`IMPORT_QUERIES.${name}`, sql]),
     // Step 9: the order form.
     ...Object.entries(ORDER_FORM_QUERIES).map(([name, sql]): [string, string] => [`ORDER_FORM_QUERIES.${name}`, sql]),
   ];

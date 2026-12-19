@@ -35,6 +35,9 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   view_draft: {},
   clear_draft: {},
   submit_draft: {},
+  // Step 12: background order imports.
+  bulk_import_orders: { csv: "order_date,customer,product,quantity\n2026-05-01,Alpha Traders,Rice 5kg,1" },
+  get_import_status: {},
 };
 
 /**

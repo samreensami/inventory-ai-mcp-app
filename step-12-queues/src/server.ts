@@ -19,6 +19,8 @@ import { registerUpdateCompanySettings } from "./tools/update-company-settings";
 import { registerWidgetResources } from "./widgets/resources";
 import { registerDraftTools } from "./tools/drafts";
 import { registerSkills } from "./skills/source";
+import { registerBulkImportOrders } from "./tools/bulk-import-orders";
+import { registerGetImportStatus } from "./tools/get-import-status";
 
 // Every list and read result here depends on who is asking, so none of it may
 // sit in a shared cache where one company's answer could reach another.
@@ -38,7 +40,7 @@ export function createServer(): McpServer {
   const server = new McpServer(
     {
       name: "learn-mcp-step-12",
-      version: "0.9.0",
+      version: "0.10.0",
     },
     {
       cacheHints: {
@@ -83,6 +85,11 @@ export function createServer(): McpServer {
   // Step 11: a draft order built over several messages, kept in the user's own
   // UserState Durable Object, then saved in Neon by submit_draft.
   registerDraftTools(server);
+
+  // Step 12: background order imports. bulk_import_orders queues the rows and
+  // answers at once; the queue consumer (src/imports/consumer.ts) writes them.
+  registerBulkImportOrders(server);
+  registerGetImportStatus(server);
 
   // Widgets (step 9): the ui:// resources that MCP Apps hosts render for
   // list_orders, get_sales_summary and prepare_order. The HTML is the same for every company; the data arrives

@@ -7,7 +7,9 @@ import { describe, expect, it } from "vitest";
 // src/db/tenant.ts may: everything else goes through forTenant(). Vite reads
 // the source files at build time, so this works inside the Workers runtime.
 
-const sources = import.meta.glob(["../../src/tools/*.ts", "../../src/sales/*.ts", "../../src/company/*.ts"], {
+const sources = import.meta.glob(["../../src/tools/*.ts", "../../src/sales/*.ts", "../../src/company/*.ts",
+  // Step 12: the import modules, except the consumer, which (like src/index.ts) resolves the tenant from the envelope.
+  "../../src/imports/*.ts", "!../../src/imports/consumer.ts"], {
   query: "?raw",
   import: "default",
   eager: true,

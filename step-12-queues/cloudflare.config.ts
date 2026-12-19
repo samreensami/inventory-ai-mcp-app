@@ -2,7 +2,7 @@
 // Vite plugin. Converted from step 7's wrangler.jsonc with `cf migrate`.
 // It is committed, so it holds IDs and names only: never a connection string
 // or a secret.
-import { bindings, defineConfig, exports } from "cf/config";
+import { bindings, defineConfig, exports, triggers } from "cf/config";
 // Imported (not named by path) so TypeScript infers the Worker's exports,
 // such as `exports.default` in the tests, from the module itself.
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
@@ -92,6 +92,44 @@ export default defineConfig({
         // learn-mcp-step-12-config
         id: "abeee2d3735a4ec9bf716e4e475599ef",
       }),
+
+      // Step 12: the producer side of the order-import queue. bulk_import_orders
+      // sends batches of 50 CSV rows here, each in the tenant envelope, and
+      // answers straight away; the queue() handler below writes them to Neon.
+      // Only src/imports/queue.ts touches it. The step number in the name keeps
+      // a later step that copies this config from taking these messages.
+      ORDER_IMPORTS: bindings.queue({ name: "learn-mcp-step-12-order-imports" }),
     },
+    // Step 12: the consumer side. The SAME Worker that serves /mcp runs
+    // queue() in src/index.ts for both queues.
+    triggers: [
+      triggers.queue({
+        name: "learn-mcp-step-12-order-imports",
+        // Up to 10 messages (500 rows) per invocation: few enough that one
+        // invocation finishes well inside its time limit, enough to save round trips.
+        maxBatchSize: 10,
+        // A small import shouldn't wait for a full batch.
+        maxBatchTimeout: 5,
+        // A message that fails 3 more times (4 tries) goes to the dead-letter queue.
+        maxRetries: 3,
+        // Wait between tries, so a database that is waking up has time to answer.
+        retryDelay: 30,
+        deadLetterQueue: "learn-mcp-step-12-order-imports-dlq",
+        // At most 2 invocations at once: imports must not swamp Neon or the
+        // Hyperdrive pool that the chat's own tool calls share.
+        maxConcurrency: 2,
+      }),
+      // The dead-letter queue's consumer marks a dead message's rows failed, so
+      // the import still finishes (with no consumer, dead messages are kept
+      // four days, then deleted, and the import would wait forever).
+      triggers.queue({
+        name: "learn-mcp-step-12-order-imports-dlq",
+        maxBatchSize: 10,
+        maxBatchTimeout: 5,
+        maxRetries: 5,
+        retryDelay: 60,
+        maxConcurrency: 1,
+      }),
+    ],
   },
 });

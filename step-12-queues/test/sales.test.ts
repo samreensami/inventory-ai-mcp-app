@@ -254,6 +254,9 @@ describe("tools/list", () => {
         "view_draft",
         "clear_draft",
         "submit_draft",
+        // Step 12: background order imports.
+        "bulk_import_orders",
+        "get_import_status",
       ].sort(),
     );
     // Writes: an order, the settings, an invitation, a removal, a policy, the playbook.
@@ -267,15 +270,16 @@ describe("tools/list", () => {
       "add_to_draft",
       "clear_draft",
       "submit_draft",
+      "bulk_import_orders",
     ]);
     // Destructive: replaces old settings, an old policy or an old playbook, or takes someone's access away.
     const DESTRUCTIVE = new Set(["update_company_settings", "remove_member", "add_policy_document", "update_company_playbook", "clear_draft"]);
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(!WRITES.has(tool.name));
       expect(tool.annotations?.destructiveHint, tool.name).toBe(DESTRUCTIVE.has(tool.name));
-      // create_order makes a new order on every call; add_to_draft adds the quantities again.
-      // submit_draft IS idempotent: a repeat returns the order it already saved.
-      expect(tool.annotations?.idempotentHint, tool.name).toBe(!["create_order", "add_to_draft"].includes(tool.name));
+      // create_order makes a new order on every call; add_to_draft adds the quantities again;
+      // bulk_import_orders starts a new import. submit_draft IS idempotent: a repeat returns the order it already saved.
+      expect(tool.annotations?.idempotentHint, tool.name).toBe(!["create_order", "add_to_draft", "bulk_import_orders"].includes(tool.name));
     }
   });
 });

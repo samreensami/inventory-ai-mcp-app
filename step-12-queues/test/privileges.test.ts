@@ -49,6 +49,8 @@ describe("the Worker's database role", () => {
       "policy_documents",
       "policy_passages",
       "company_playbooks",
+      "imports",
+      "import_rows",
     ];
     const kinds = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"];
     const rows = await ownerSql<{ table: string; privilege: string }>(
@@ -69,6 +71,12 @@ describe("the Worker's database role", () => {
       "company_settings SELECT",
       "company_settings UPDATE",
       "customers SELECT",
+      // Step 12: an import's rows are inserted once and never changed; the import itself is inserted and its status updated.
+      "import_rows INSERT",
+      "import_rows SELECT",
+      "imports INSERT",
+      "imports SELECT",
+      "imports UPDATE",
       "order_items INSERT",
       "order_items SELECT",
       "orders INSERT",
@@ -117,8 +125,8 @@ describe("row-level security", () => {
       `SELECT "table", enabled, forced FROM (${COMPANY_TABLES}) t ORDER BY 1`,
     );
     // 10 from step 6, tenants and company_settings (step 7), policy_documents and policy_passages (step 8),
-    // company_playbooks (step 10)
-    expect(tables.length).toBe(15);
+    // company_playbooks (step 10), imports and import_rows (step 12)
+    expect(tables.length).toBe(17);
     expect(tables.filter((t) => !t.enabled || !t.forced).map((t) => t.table)).toEqual([]);
   });
 
