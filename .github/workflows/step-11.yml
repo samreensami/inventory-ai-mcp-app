@@ -10,11 +10,11 @@ name: step-11
 on:
   push:
     paths:
-      - "step-11-skills-over-mcp/**"
+      - "step-11-durable-objects/**"
       - ".github/workflows/step-11.yml"
   pull_request:
     paths:
-      - "step-11-skills-over-mcp/**"
+      - "step-11-durable-objects/**"
       - ".github/workflows/step-11.yml"
 
 permissions:
@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: step-11-skills-over-mcp
+        working-directory: step-11-durable-objects
     services:
       postgres:
         # The same image as the local test database (test/test-database.ts).
@@ -46,7 +46,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: step-11-skills-over-mcp/package-lock.json
+          cache-dependency-path: step-11-durable-objects/package-lock.json
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
