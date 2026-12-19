@@ -1,0 +1,24 @@
+{
+  // Type-checks the widgets (widgets/), which run in the host's iframe, a
+  // browser: DOM types and JSX, and no Node or Workers types. The Worker,
+  // tests and scripts are checked by tsconfig.json. `npm run typecheck` runs both.
+  "compilerOptions": {
+    "noEmit": true,
+    "target": "es2022",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "jsx": "react-jsx",
+    // vite/client types: CSS imports in main.tsx.
+    "types": ["vite/client"],
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true
+  },
+  "include": ["widgets/**/*.ts", "widgets/**/*.tsx"]
+}
