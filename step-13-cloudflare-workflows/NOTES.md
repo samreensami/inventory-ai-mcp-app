@@ -74,3 +74,4 @@ In the automated tests (`test/reports.test.ts`), the approver is demoted between
 - **What I learned:** A Workflow runs a long job as named steps and saves each finished step, so if the Worker restarts the job continues from where it stopped instead of starting again. The tool only starts the run and gives back a run ID, and the model checks progress with a separate status tool. The publish step waits for an approval event and checks again that the approver is still an admin before it publishes.
 - **Hard, and how I got past it:** My first deploy failed because step 13's own queues did not exist yet, so I created both queues by hand and deployed again. ChatGPT first connected with my first email again, so I disconnected it, added it back and signed up with my second email.
 - **Next, on my own:** I want to learn MCP Tasks in step 14 and see how it makes this "start now, check later" pattern a standard part of MCP.
+**Video:** https://youtu.be/tEeAeQcIj-g
