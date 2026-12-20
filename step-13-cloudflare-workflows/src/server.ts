@@ -21,6 +21,9 @@ import { registerDraftTools } from "./tools/drafts";
 import { registerSkills } from "./skills/source";
 import { registerBulkImportOrders } from "./tools/bulk-import-orders";
 import { registerGetImportStatus } from "./tools/get-import-status";
+import { registerStartSalesReport } from "./tools/start-sales-report";
+import { registerGetReportStatus } from "./tools/get-report-status";
+import { registerApproveReport } from "./tools/approve-report";
 
 // Every list and read result here depends on who is asking, so none of it may
 // sit in a shared cache where one company's answer could reach another.
@@ -90,6 +93,12 @@ export function createServer(): McpServer {
   // answers at once; the queue consumer (src/imports/consumer.ts) writes them.
   registerBulkImportOrders(server);
   registerGetImportStatus(server);
+
+  // Step 13: sales reports built by the generate_sales_report Workflow
+  // (src/reports/workflow.ts): start one, follow it, and (admins) approve it.
+  registerStartSalesReport(server);
+  registerGetReportStatus(server);
+  registerApproveReport(server);
 
   // Widgets (step 9): the ui:// resources that MCP Apps hosts render for
   // list_orders, get_sales_summary and prepare_order. The HTML is the same for every company; the data arrives

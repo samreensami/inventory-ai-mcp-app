@@ -10,6 +10,8 @@ import { createServer } from "./server";
 // Step 11: the Durable Object class, exported so the runtime can run it
 // (declared in cloudflare.config.ts with exports.durableObject).
 export { UserState } from "./state/user-state";
+// Step 13: the Workflow class (declared in cloudflare.config.ts with exports.workflow).
+export { SalesReportWorkflow } from "./reports/workflow";
 import { DatabaseUnavailableError, findPlacement } from "./db/tenant";
 import { type TenantContext, toAuthInfo } from "./tenant/context";
 import { handleQueueBatch } from "./imports/consumer";

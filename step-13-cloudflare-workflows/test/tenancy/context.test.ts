@@ -38,6 +38,10 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   // Step 12: background order imports.
   bulk_import_orders: { csv: "order_date,customer,product,quantity\n2026-05-01,Alpha Traders,Rice 5kg,1" },
   get_import_status: {},
+  // Step 13: sales reports (the Workflow).
+  start_sales_report: { year: 2026 },
+  get_report_status: {},
+  approve_report: { run_id: "00000000-0000-4000-8000-000000000000" },
 };
 
 /**

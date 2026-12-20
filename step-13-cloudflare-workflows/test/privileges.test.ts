@@ -51,6 +51,9 @@ describe("the Worker's database role", () => {
       "company_playbooks",
       "imports",
       "import_rows",
+      "report_runs",
+      "report_parts",
+      "reports",
     ];
     const kinds = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"];
     const rows = await ownerSql<{ table: string; privilege: string }>(
@@ -93,6 +96,16 @@ describe("the Worker's database role", () => {
       // (Step 8 also grants UPDATE on products' three embedding columns only:
       // a column grant, checked in test/search-schema.test.ts.)
       "products SELECT",
+      // Step 13: runs, pages and reports are inserted, upserted and read; never deleted.
+      "report_parts INSERT",
+      "report_parts SELECT",
+      "report_parts UPDATE",
+      "report_runs INSERT",
+      "report_runs SELECT",
+      "report_runs UPDATE",
+      "reports INSERT",
+      "reports SELECT",
+      "reports UPDATE",
       "staging.flat_sales SELECT",
       // Step 7: its own company's placement. (Its INSERT is on org_id only,
       // a column grant, so has_table_privilege doesn't list it: see test/tenancy/router.test.ts.)
@@ -125,8 +138,8 @@ describe("row-level security", () => {
       `SELECT "table", enabled, forced FROM (${COMPANY_TABLES}) t ORDER BY 1`,
     );
     // 10 from step 6, tenants and company_settings (step 7), policy_documents and policy_passages (step 8),
-    // company_playbooks (step 10), imports and import_rows (step 12)
-    expect(tables.length).toBe(17);
+    // company_playbooks (step 10), imports and import_rows (step 12), report_runs, report_parts and reports (step 13)
+    expect(tables.length).toBe(20);
     expect(tables.filter((t) => !t.enabled || !t.forced).map((t) => t.table)).toEqual([]);
   });
 

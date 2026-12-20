@@ -25,6 +25,10 @@ export default defineConfig({
       // ctx.exports.UserState (the binding the CLI creates for an exported class),
       // only via userStateFor() in src/state/client.ts.
       UserState: exports.durableObject({ storage: "sqlite" }),
+      // Step 13: the generate_sales_report Workflow (src/reports/workflow.ts).
+      // `name` is its stable identity for instances; the step number keeps it
+      // apart from any later step's copy.
+      SalesReportWorkflow: exports.workflow({ name: "learn-mcp-step-13-sales-report" }),
     },
     env: {
       // The public URL of the deployed Worker: Better Auth's base URL, the OAuth
@@ -99,6 +103,14 @@ export default defineConfig({
       // Only src/imports/queue.ts touches it. Step 13 has its OWN queues (the
       // step number in the name), so it never takes step 12's messages.
       ORDER_IMPORTS: bindings.queue({ name: "learn-mcp-step-13-order-imports" }),
+
+      // Step 13: starts and drives sales report runs. Only src/reports/runner.ts
+      // touches it; tools first check the run belongs to the caller's company.
+      SALES_REPORT: bindings.workflow({
+        name: "learn-mcp-step-13-sales-report",
+        worker: "learn-mcp-step-13",
+        exportName: "SalesReportWorkflow",
+      }),
     },
     // Step 12: the consumer side. The SAME Worker that serves /mcp runs
     // queue() in src/index.ts for both queues.

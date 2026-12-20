@@ -1,0 +1,171 @@
+import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
+import { NonRetryableError } from "cloudflare:workflows";
+import { DatabaseUnavailableError, RecoverableError, type TenantDb, type TenantScope, findPlacement, forTenant } from "../db/tenant";
+import { recheckEnvelope } from "../tenant/envelope";
+import { APPROVAL_EVENT, APPROVAL_TIMEOUT, MAY_APPROVE, MAY_START, type ReportParams, approvalPayloadSchema, reportParamsSchema } from "./message";
+import { type PageCursor, type PageRef, endRun, publishReport, readOrdersPage, saveReport } from "./store";
+
+// Step 13: the generate_sales_report Workflow. One durable job, in fixed,
+// named steps:
+//
+//   read orders page 1, 2, ...   one page of the year's orders each; saves the
+//                                page's totals in report_parts, returns only
+//                                { page, orders, next cursor }
+//   compute totals               adds the pages up into the run's report
+//                                (upsert on run ID); run -> awaiting approval
+//   wait for approval            step.waitForEvent, up to 7 days
+//   publish                      re-checks the approver (still an admin) and
+//                                the starter (still a member), then publishes,
+//                                or ends the run as refused with the reason
+//
+// Each step's result is saved by the engine, so after a crash or a retry the
+// run resumes after the last finished step and never repeats it. A step that
+// fails is retried (STEP_CONFIG); every step is safe to run twice (store.ts).
+//
+// Like the queue consumer, this is where a tenant is resolved: from the
+// envelope in the params, re-checked at the start of every step.
+
+/** Retries for steps that touch the databases: a sleeping Neon branch gets time to wake. */
+const STEP_CONFIG: WorkflowStepConfig = {
+  retries: { limit: 5, delay: "10 seconds", backoff: "exponential" },
+  timeout: "2 minutes",
+};
+
+/** 1,000 pages of 500 orders: far more than a year of any customer we serve. A guard against a loop that never ends. */
+const MAX_PAGES = 1000;
+
+type Refused = { refused: string };
+const isRefused = (value: unknown): value is Refused => typeof value === "object" && value !== null && "refused" in value;
+
+function log(params: ReportParams, text: string): void {
+  // The company, run and request only: never report numbers or rows.
+  console.log(`org:${params.envelope.orgId} request:${params.envelope.requestId} report:${params.runId} ${text}`);
+}
+
+/**
+ * The company's database scope, from the envelope, with the user's CURRENT
+ * rights checked. Refused (removed or demoted) comes back as a value, so the
+ * run can end with the reason; a database that didn't answer throws, so the
+ * engine retries the step.
+ */
+async function tenantFor(envelope: ReportParams["envelope"], roles: readonly ("admin" | "member")[], who: string): Promise<TenantScope | Refused> {
+  const check = await recheckEnvelope(envelope, roles);
+  if (check.ok) return check.tenant;
+  if (check.reason === "database unavailable") throw new Error(check.detail);
+  if (check.reason === "membership revoked" || check.reason === "role no longer allowed") return { refused: `${who}: ${check.detail}` };
+  throw new NonRetryableError(`The report can't run: ${check.detail}`);
+}
+
+/** The company's database scope WITHOUT a rights check: only for recording why a run ended. */
+async function scopeFor(params: ReportParams): Promise<TenantScope | null> {
+  const placement = await findPlacement(params.envelope.orgId, params.envelope.requestId);
+  return placement ? { orgId: params.envelope.orgId, databaseBinding: placement.databaseBinding, requestId: params.envelope.requestId } : null;
+}
+
+/** Ends the run with a reason, in the company's own database. Safe to run twice. */
+async function recordEnd(params: ReportParams, status: "refused" | "expired" | "failed", reason: string): Promise<void> {
+  const scope = await scopeFor(params);
+  if (!scope) return log(params, `ended (${status}) but the company has no placement; nothing recorded`);
+  await forTenant(scope, (db) => endRun(db, params.runId, status, reason));
+}
+
+/** Runs store code, turning "no such run" into an error the engine won't retry. */
+async function inCompany<T>(scope: TenantScope, work: (db: TenantDb) => Promise<T>): Promise<T> {
+  try {
+    return await forTenant(scope, work);
+  } catch (error) {
+    if (error instanceof RecoverableError) throw new NonRetryableError(error.message);
+    if (error instanceof DatabaseUnavailableError) throw new Error("The sales database did not respond.");
+    throw error;
+  }
+}
+
+export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
+  async run(event: Readonly<WorkflowEvent<ReportParams>>, step: WorkflowStep): Promise<{ status: string; reason?: string }> {
+    const parsed = reportParamsSchema.safeParse(event.payload);
+    if (!parsed.success) throw new NonRetryableError("The report run's params aren't { v, envelope, runId }.");
+    const params = parsed.data;
+    const { runId } = params;
+
+    const refuse = async (reason: string) => {
+      await step.do("record refusal", STEP_CONFIG, () => recordEnd(params, "refused", reason));
+      log(params, "refused");
+      return { status: "refused", reason };
+    };
+
+    try {
+      // 1. Read the year's orders, one page per step. The cursor is all that
+      // passes from one step to the next.
+      let after: PageCursor | null = null;
+      let page = 0;
+      do {
+        page += 1;
+        if (page > MAX_PAGES) throw new NonRetryableError(`More than ${MAX_PAGES} pages of orders: the period is too large.`);
+        const stepName = `read orders page ${page}`;
+        const cursor: PageCursor | null = after;
+        const pageNo = page;
+        const ref: PageRef | Refused = await step.do(stepName, STEP_CONFIG, async (): Promise<PageRef | Refused> => {
+          const tenant = await tenantFor(params.envelope, MAY_START, "The person who started the report");
+          if (isRefused(tenant)) return tenant;
+          return inCompany(tenant, (db) => readOrdersPage(db, { runId, page: pageNo, after: cursor, stepName }));
+        });
+        if (isRefused(ref)) return await refuse(ref.refused);
+        after = ref.next;
+      } while (after);
+
+      // 2. Add the pages up into the report.
+      const totals = await step.do("compute totals", STEP_CONFIG, async () => {
+        const tenant = await tenantFor(params.envelope, MAY_START, "The person who started the report");
+        if (isRefused(tenant)) return tenant;
+        return inCompany(tenant, (db) => saveReport(db, runId));
+      });
+      if (isRefused(totals)) return await refuse(totals.refused);
+      // null: the run had already ended (it can't, here, but don't publish a run that has).
+      if (totals === null) return { status: "ended" };
+      log(params, "report saved; waiting for approval");
+
+      // 3. Wait for an admin's approval. The instance sleeps, using no CPU,
+      // until approve_report sends the event or the timeout passes.
+      let approval;
+      try {
+        approval = await step.waitForEvent("wait for approval", { type: APPROVAL_EVENT, timeout: APPROVAL_TIMEOUT });
+      } catch {
+        const reason = `No admin approved the report within ${APPROVAL_TIMEOUT}. Start a new report to try again.`;
+        await step.do("record expiry", STEP_CONFIG, () => recordEnd(params, "expired", reason));
+        log(params, "expired");
+        return { status: "expired", reason };
+      }
+
+      // 4. Publish, after re-checking BOTH people's rights now, not when they acted.
+      const published = await step.do("publish", STEP_CONFIG, async () => {
+        const payload = approvalPayloadSchema.safeParse(approval.payload);
+        if (!payload.success) return { refused: "The approval event was malformed." };
+        const approverEnvelope = { orgId: params.envelope.orgId, userId: payload.data.approverId, requestId: payload.data.requestId };
+        const approver = await tenantFor(approverEnvelope, MAY_APPROVE, "The approver");
+        if (isRefused(approver)) return approver;
+        const starter = await tenantFor(params.envelope, MAY_START, "The person who started the report");
+        if (isRefused(starter)) return starter;
+        const ok = await inCompany(starter, (db) => publishReport(db, runId, payload.data.approverId));
+        return ok ? { published: true as const } : { refused: "The run had already ended, so the report was not published." };
+      });
+      if (isRefused(published)) return await refuse(published.refused);
+      log(params, "published");
+      return { status: "published" };
+    } catch (error) {
+      // A step ran out of retries, or can never succeed: record a reason the
+      // user can act on, then let the run end as errored.
+      // Our own errors carry a message written for the user; anything else
+      // (a bug) gets a plain one, and its details stay in the logs.
+      const reason =
+        error instanceof NonRetryableError || (error instanceof Error && error.message === "The sales database did not respond.")
+          ? error.message
+          : "A step of the report failed after several tries.";
+      console.error(`org:${params.envelope.orgId} report:${runId} failed:`, error instanceof Error ? error.message : String(error));
+      await step.do("record failure", STEP_CONFIG, () =>
+        recordEnd(params, "failed", `${reason.slice(0, 300)} Start a new report; if it fails again, ask an admin to check the server's logs.`),
+      );
+      log(params, "failed");
+      throw error;
+    }
+  }
+}

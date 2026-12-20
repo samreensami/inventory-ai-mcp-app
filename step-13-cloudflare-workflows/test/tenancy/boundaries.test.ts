@@ -9,7 +9,9 @@ import { describe, expect, it } from "vitest";
 
 const sources = import.meta.glob(["../../src/tools/*.ts", "../../src/sales/*.ts", "../../src/company/*.ts",
   // Step 12: the import modules, except the consumer, which (like src/index.ts) resolves the tenant from the envelope.
-  "../../src/imports/*.ts", "!../../src/imports/consumer.ts"], {
+  "../../src/imports/*.ts", "!../../src/imports/consumer.ts",
+  // Step 13: the report modules, except the Workflow, which (like the consumer) resolves the tenant from the envelope.
+  "../../src/reports/*.ts", "!../../src/reports/workflow.ts"], {
   query: "?raw",
   import: "default",
   eager: true,
