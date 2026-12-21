@@ -38,6 +38,9 @@ const SHARED_SCRIPT = `
       body: JSON.stringify({ ...body, oauth_query: oauthQuery() }),
     });
     const data = await res.json().catch(() => ({}));
+    // The signed OAuth query lasts 10 minutes. After that Better Auth answers
+    // 400 { error: "invalid_signature" } with no message, so say what to do.
+    if (data.error === "invalid_signature") throw new Error("This sign-in link has expired (it lasts 10 minutes). Go back to Claude or ChatGPT and connect again.");
     if (!res.ok) throw new Error(data.message || data.error_description || "Something went wrong. Please try again.");
     if (data.url) { location.href = data.url; return; }
     throw new Error("The sign-in flow did not continue. Start again from Claude or ChatGPT.");
