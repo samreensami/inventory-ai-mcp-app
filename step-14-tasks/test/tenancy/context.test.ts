@@ -42,6 +42,8 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   start_sales_report: { year: 2026 },
   get_report_status: {},
   approve_report: { run_id: "00000000-0000-4000-8000-000000000000" },
+  // Step 14: the report as a task.
+  generate_sales_report: { from_month: "2026-01", to_month: "2026-03" },
 };
 
 /**

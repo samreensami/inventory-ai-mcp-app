@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { APPROVAL_EVENT, type ApprovalPayload, type ReportParams } from "./message";
+import { APPROVAL_EVENT, type ApprovalPayload, CONFIRM_EVENT, type ConfirmationPayload, type ReportParams } from "./message";
 
 // Step 13: the only code that touches the SALES_REPORT Workflow binding.
 // Tools call these after they have checked, in the company's own database,
@@ -15,6 +15,26 @@ export async function startRun(params: ReportParams): Promise<void> {
 export async function sendApproval(runId: string, payload: ApprovalPayload): Promise<void> {
   const instance = await env.SALES_REPORT.get(runId);
   await instance.sendEvent({ type: APPROVAL_EVENT, payload });
+}
+
+/** Step 14: sends the user's answer to "confirm this long period?" to a run waiting for it. */
+export async function sendConfirmation(runId: string, payload: ConfirmationPayload): Promise<void> {
+  const instance = await env.SALES_REPORT.get(runId);
+  await instance.sendEvent({ type: CONFIRM_EVENT, payload });
+}
+
+/**
+ * Step 14: stops a run for good (tasks/cancel). A run that has already
+ * finished can't be terminated, and that is fine: there is nothing to stop.
+ */
+export async function terminateRun(runId: string): Promise<void> {
+  const instance = await env.SALES_REPORT.get(runId);
+  try {
+    await instance.terminate();
+  } catch (error) {
+    const status = (await instance.status()).status;
+    if (status !== "complete" && status !== "errored" && status !== "terminated") throw error;
+  }
 }
 
 /**

@@ -24,6 +24,8 @@ import { registerGetImportStatus } from "./tools/get-import-status";
 import { registerStartSalesReport } from "./tools/start-sales-report";
 import { registerGetReportStatus } from "./tools/get-report-status";
 import { registerApproveReport } from "./tools/approve-report";
+import { registerGenerateSalesReport } from "./tools/generate-sales-report";
+import { registerReportTasks } from "./tools/report-tasks";
 
 // Every list and read result here depends on who is asking, so none of it may
 // sit in a shared cache where one company's answer could reach another.
@@ -43,7 +45,7 @@ export function createServer(): McpServer {
   const server = new McpServer(
     {
       name: "learn-mcp-step-14",
-      version: "0.10.0",
+      version: "0.11.0",
     },
     {
       cacheHints: {
@@ -99,6 +101,13 @@ export function createServer(): McpServer {
   registerStartSalesReport(server);
   registerGetReportStatus(server);
   registerApproveReport(server);
+
+  // Step 14: the same reports as MCP tasks (the Tasks extension). The task ID
+  // is the Workflow instance ID; tasks/get, tasks/update and tasks/cancel
+  // check every task against the caller's company and user. The step 13
+  // tools above stay as the fallback for clients without Tasks.
+  registerGenerateSalesReport(server);
+  registerReportTasks(server);
 
   // Widgets (step 9): the ui:// resources that MCP Apps hosts render for
   // list_orders, get_sales_summary and prepare_order. The HTML is the same for every company; the data arrives

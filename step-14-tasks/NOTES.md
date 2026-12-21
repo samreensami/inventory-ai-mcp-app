@@ -25,6 +25,17 @@ Hours: in class ___ · at home ___ · total ___
 
 - Typecheck passed. A full `npm test` run on a loaded machine had timeouts (5-second test limits) in several files. Each of those files passed when run on its own (84 tests). These were timing problems, not code problems.
 
+### Tasks design (instructions 2 to 5)
+
+- **Task handle = Workflow instance ID = `report_runs.run_id`.** Nothing about a task is kept in the Worker's memory; `tasks/get` reads the run's row in Neon (and the engine's status, in case a run died without recording why).
+- **Ownership:** `tasks/get`, `tasks/update` and `tasks/cancel` look up the run inside the caller's company (row-level security) and also require that the caller started it. Another company's task, another user's task, a malformed ID and a missing one all get the spec's `-32602 Failed to retrieve task: Task not found`.
+- **No new statuses in Neon.** Step 13 (deployed, on the same tables) validates `status` against its own six values, so step 14 stores a cancelled run as `refused` with `current_step = 'cancelled'`, and the "waiting for confirmation" state as `running` with that step name. `tasks/get` maps these to `cancelled` and `input_required`.
+- **Completed means the report is saved.** The task's result is the saved report. Publishing still needs an admin's `approve_report`, as in step 13.
+- **Confirmation over a year:** the Workflow waits with `step.waitForEvent` (1 day). `tasks/update` sends the answer, with the user taken from the request's verified token. The Workflow then re-checks that the answer came from the starter and that they are still a member; if not, it cancels with the reason.
+- **Clients without Tasks:** `generate_sales_report` starts the same run and returns a `run_id` for `get_report_status`. A period over a year needs a second call with `confirm_long_period: true` after the user says yes. `start_sales_report` and `get_report_status` are unchanged.
+- **Progress:** Tasks has no progress field, so `statusMessage` carries the current step and the orders read so far.
+- **Migration `0013_long_report_periods.sql`** (additive, not applied to Neon yet): it only widens the period check on `report_runs` from 367 to 1,100 days. Applied to the local test databases only.
+
 ## Practice
 
 Practice:

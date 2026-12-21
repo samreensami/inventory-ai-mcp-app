@@ -2,12 +2,29 @@ import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type Workflo
 import { NonRetryableError } from "cloudflare:workflows";
 import { DatabaseUnavailableError, RecoverableError, type TenantDb, type TenantScope, findPlacement, forTenant } from "../db/tenant";
 import { recheckEnvelope } from "../tenant/envelope";
-import { APPROVAL_EVENT, APPROVAL_TIMEOUT, MAY_APPROVE, MAY_START, type ReportParams, approvalPayloadSchema, reportParamsSchema } from "./message";
-import { type PageCursor, type PageRef, endRun, publishReport, readOrdersPage, saveReport } from "./store";
+import {
+  APPROVAL_EVENT,
+  APPROVAL_TIMEOUT,
+  AWAITING_CONFIRMATION,
+  CONFIRM_EVENT,
+  CONFIRM_TIMEOUT,
+  MAY_APPROVE,
+  MAY_START,
+  type ReportParams,
+  approvalPayloadSchema,
+  confirmationPayloadSchema,
+  reportParamsSchema,
+} from "./message";
+import { type PageCursor, type PageRef, cancelRun, endRun, publishReport, readOrdersPage, saveReport, setStep } from "./store";
 
 // Step 13: the generate_sales_report Workflow. One durable job, in fixed,
 // named steps:
 //
+//   ask for confirmation         step 14, periods over a year only: the run shows
+//   wait for confirmation        "waiting for your confirmation" (tasks/get:
+//   check confirmation           input_required), waits for tasks/update's answer,
+//                                then re-checks who answered and that they are
+//                                still a member, or cancels with the reason
 //   read orders page 1, 2, ...   one page of the year's orders each; saves the
 //                                page's totals in report_parts, returns only
 //                                { page, orders, next cursor }
@@ -69,6 +86,13 @@ async function recordEnd(params: ReportParams, status: "refused" | "expired" | "
   await forTenant(scope, (db) => endRun(db, params.runId, status, reason));
 }
 
+/** Step 14: cancels the run with a reason, in the company's own database. Safe to run twice. */
+async function recordCancel(params: ReportParams, reason: string): Promise<void> {
+  const scope = await scopeFor(params);
+  if (!scope) return log(params, "cancelled but the company has no placement; nothing recorded");
+  await forTenant(scope, (db) => cancelRun(db, params.runId, reason));
+}
+
 /** Runs store code, turning "no such run" into an error the engine won't retry. */
 async function inCompany<T>(scope: TenantScope, work: (db: TenantDb) => Promise<T>): Promise<T> {
   try {
@@ -93,8 +117,47 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
       return { status: "refused", reason };
     };
 
+    const cancel = async (reason: string) => {
+      await step.do("record cancellation", STEP_CONFIG, () => recordCancel(params, reason));
+      log(params, "cancelled");
+      return { status: "cancelled", reason };
+    };
+
     try {
-      // 1. Read the year's orders, one page per step. The cursor is all that
+      // 0. Step 14: a period over a year waits for the starter to confirm it.
+      if (params.needsConfirmation) {
+        const asked = await step.do("ask for confirmation", STEP_CONFIG, async () => {
+          const tenant = await tenantFor(params.envelope, MAY_START, "The person who started the report");
+          if (isRefused(tenant)) return tenant;
+          await inCompany(tenant, (db) => setStep(db, runId, AWAITING_CONFIRMATION));
+          return { asked: true as const };
+        });
+        if (isRefused(asked)) return await cancel(asked.refused);
+
+        let answer;
+        try {
+          answer = await step.waitForEvent("wait for confirmation", { type: CONFIRM_EVENT, timeout: CONFIRM_TIMEOUT });
+        } catch {
+          return await cancel(`No answer to the confirmation within ${CONFIRM_TIMEOUT}, so the report was cancelled. Start it again to try once more.`);
+        }
+
+        // Re-check the answer NOW: the same user who started it, still a member.
+        const decision = await step.do("check confirmation", STEP_CONFIG, async () => {
+          const payload = confirmationPayloadSchema.safeParse(answer.payload);
+          if (!payload.success) return { refused: "The confirmation was malformed, so the report was cancelled." };
+          if (payload.data.userId !== params.envelope.userId) {
+            return { refused: "The confirmation did not come from the person who started the report, so the report was cancelled." };
+          }
+          const tenant = await tenantFor(params.envelope, MAY_START, "The person who started the report");
+          if (isRefused(tenant)) return { refused: `${tenant.refused} The report was cancelled.` };
+          if (!payload.data.accepted) return { refused: "You chose not to run a report over more than a year, so it was cancelled." };
+          await inCompany(tenant, (db) => setStep(db, runId, "confirmed"));
+          return { confirmed: true as const };
+        });
+        if (isRefused(decision)) return await cancel(decision.refused);
+      }
+
+      // 1. Read the period's orders, one page per step. The cursor is all that
       // passes from one step to the next.
       let after: PageCursor | null = null;
       let page = 0;

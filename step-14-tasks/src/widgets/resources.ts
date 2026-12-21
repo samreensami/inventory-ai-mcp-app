@@ -15,6 +15,7 @@ import { RESOURCE_MIME_TYPE, registerAppResource } from "@modelcontextprotocol/e
 import orderFormHtml from "../../dist/widgets/order-form/index.html?raw";
 import ordersTableHtml from "../../dist/widgets/orders-table/index.html?raw";
 import salesChartHtml from "../../dist/widgets/sales-chart/index.html?raw";
+import taskStatusHtml from "../../dist/widgets/task-status/index.html?raw";
 
 export interface Widget {
   uri: string;
@@ -44,7 +45,15 @@ export const ORDER_FORM: Widget = {
   html: orderFormHtml,
 };
 
-export const WIDGETS: readonly Widget[] = [ORDERS_TABLE, SALES_CHART, ORDER_FORM];
+// Step 14.
+export const TASK_STATUS: Widget = {
+  uri: "ui://stockroom/task-status.html",
+  name: "Report status",
+  description: "The report status, shown for generate_sales_report: the report's progress while it runs (or that it waits for the user's confirmation), then its totals and top products.",
+  html: taskStatusHtml,
+};
+
+export const WIDGETS: readonly Widget[] = [ORDERS_TABLE, SALES_CHART, ORDER_FORM, TASK_STATUS];
 
 /** Registers every widget's ui:// resource on one request's server. */
 export function registerWidgetResources(server: McpServer): void {

@@ -137,6 +137,13 @@ const PUBLISH_RUN_SQL = `
   UPDATE report_runs SET status = 'published', current_step = 'done', approved_by = $3, updated_at = now(), finished_at = now()
   WHERE org_id = $1 AND run_id = $2::uuid AND status = 'awaiting_approval'`;
 
+// Step 14: cancels a run that hasn't ended yet. Stored as 'refused' with the
+// step 'cancelled', because step 13 (deployed, on the same tables) knows only
+// its own six statuses; tasks/get reads the step and reports "cancelled".
+const CANCEL_RUN_SQL = `
+  UPDATE report_runs SET status = 'refused', error = $3, current_step = 'cancelled', updated_at = now(), finished_at = now()
+  WHERE org_id = $1 AND run_id = $2::uuid AND status IN ('running', 'awaiting_approval')`;
+
 // Ends a run that hasn't ended yet, with a reason. An ended run stays as it was.
 const END_RUN_SQL = `
   UPDATE report_runs SET status = $3, error = $4, current_step = 'done', updated_at = now(), finished_at = now()
@@ -147,6 +154,8 @@ const STATUS_SQL = `
   SELECT r.run_id::text AS run_id, r.status, r.current_step, r.error, r.started_by, r.approved_by,
          to_char(r.period_from, 'YYYY-MM-DD') AS period_from, to_char(r.period_to, 'YYYY-MM-DD') AS period_to,
          to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS started_at,
+         to_char(r.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at,
+         (SELECT coalesce(sum(x.orders), 0)::int FROM report_parts x WHERE x.org_id = r.org_id AND x.run_id = r.run_id) AS orders_read,
          p.orders AS report_orders, p.revenue::float8 AS report_revenue, p.by_month, p.top_products, p.top_customers,
          to_char(p.published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS published_at
   FROM report_runs r
@@ -170,6 +179,7 @@ export const REPORT_QUERIES = {
   PUBLISH_REPORT_SQL,
   PUBLISH_RUN_SQL,
   END_RUN_SQL,
+  CANCEL_RUN_SQL,
   STATUS_SQL,
 };
 
@@ -260,6 +270,12 @@ export async function endRun(db: TenantDb, runId: string, status: "refused" | "e
   await db.query(END_RUN_SQL, [db.orgId, runId, status, reason.slice(0, 500)]);
 }
 
+/** Cancels a run that is still going, with a reason the user will read. True if it was cancelled now. */
+export async function cancelRun(db: TenantDb, runId: string, reason: string): Promise<boolean> {
+  const rows = await db.query(`${CANCEL_RUN_SQL} RETURNING run_id`, [db.orgId, runId, reason.slice(0, 500)]);
+  return rows.length > 0;
+}
+
 // ---------------------------------------------------------------------------
 // get_report_status and approve_report
 
@@ -273,6 +289,9 @@ export interface RunRow extends Record<string, unknown> {
   period_from: string;
   period_to: string;
   started_at: string;
+  updated_at: string;
+  /** Orders read so far, from the saved pages: the task's progress. */
+  orders_read: number;
   report_orders: number | null;
   report_revenue: number | null;
   by_month: { month: string; orders: number; revenue: number }[] | null;

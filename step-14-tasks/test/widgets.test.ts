@@ -2,7 +2,7 @@ import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { beforeAll, describe, expect, it } from "vitest";
 import { MAX_STRUCTURED_CHARS, structuredSize } from "../src/widgets/payload";
 import { MAX_CHOICES } from "../src/sales/order-form";
-import { ORDERS_TABLE, ORDER_FORM, SALES_CHART, WIDGETS } from "../src/widgets/resources";
+import { ORDERS_TABLE, ORDER_FORM, TASK_STATUS, SALES_CHART, WIDGETS } from "../src/widgets/resources";
 import { type TestUser, callTool, createUser, postMcp, tokenFor } from "./helpers";
 import { seedFixture } from "./sales-fixture";
 
@@ -57,6 +57,7 @@ describe("the link from list_orders to the OrdersTable widget", () => {
       list_orders: ORDERS_TABLE.uri,
       get_sales_summary: SALES_CHART.uri,
       prepare_order: ORDER_FORM.uri,
+      generate_sales_report: TASK_STATUS.uri,
     });
   });
 
