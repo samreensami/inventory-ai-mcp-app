@@ -17,7 +17,7 @@ The walls between companies are strong. The weak side is **what one connection m
 | --- | --- | --- | --- | --- |
 | **R1** | Injected text makes the model send company data to an outside webhook | Medium | High | **Partly fixed:** needs `sales:write`; no confirmation yet |
 | **R2** | Destructive or powerful actions run without a confirmation the server enforces | Medium | High | **Open** (probe) |
-| **R3** | A fake app is approved on our consent page | Medium | High | **Mostly fixed** (tests); anyone can still register an app |
+| **R3** | A fake app is approved on our consent page | Medium | High | **Mostly fixed** (tests); open app registration is an accepted risk |
 | **R4** | Connections hold more rights than they need, and refusals aren't real 403s | High | Medium | **Fixed** (tests) |
 | **R5** | Stale authority: work goes on for someone who was removed, demoted or disconnected | Medium | Medium | **Partly open** (probe) |
 | **R6** | No audit log, so misuse can't be traced | High | Medium | **Open** (code) |
@@ -154,7 +154,7 @@ A small window can't be closed completely: membership is in D1 and orders are in
 - **Before.** The page showed only the raw client ID, not the app's name or the host that receives the access. The spec says the redirect host MUST be shown clearly.
 - **Fixed in instruction 3** (`consentPage` in [pages.ts](src/auth/pages.ts)). The page shows the host that receives the access in large type, gives the app's name only as its own unchecked claim, and warns when the access goes to an app on the person's own computer. It checks Better Auth's signature on the link before showing anything from it, so a link with a swapped address has no Allow button.
 - **Tests.** [tool-scopes](test/tool-scopes.test.ts) "shows where the access goes, and the app's name only as its own claim", "warns when the access goes to an app on the person's own computer" and "a link whose destination was swapped or added to never shows an Allow button for it".
-- **Still open.** Anyone may still register an app without signing in, and a person can still click Allow without reading. Turning anonymous registration off would stop fake apps being created that way, but any client that can't use Client ID Metadata Documents could no longer connect. That choice is not made yet.
+- **Accepted risk (decided 2026-12-23).** Anyone may still register an app without signing in, and a person can still click Allow without reading. Turning anonymous registration off would stop fake apps being created that way, but any client that can't use Client ID Metadata Documents could no longer connect, so it stays on. Look at it again if every client we support can use those documents.
 
 ### R4. Too many rights, and refusals that aren't real 403s
 

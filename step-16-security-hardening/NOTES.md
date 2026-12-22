@@ -23,6 +23,7 @@ Route: FDE Hackathon
 - **The first sign-in asks for `sales:read` only.** Writing or admin work asks for more when it is first needed.
 - **The access token stops at the gate:** handlers get the caller, never the token.
 - **A token with more than one audience is refused**, since another server on the list could replay it here.
+- **App registration without signing in stays on.** Turning it off would block clients that have no other way to register. The consent page now shows where the access goes, which is the protection against a fake app. The remaining risk is recorded as accepted in `SECURITY.md` (R3).
 
 ### Still to do by hand
 
