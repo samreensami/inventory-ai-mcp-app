@@ -1,0 +1,26 @@
+# Step 16 notes: Security hardening
+
+Live server (after the first deploy): https://learn-mcp-step-16.techbitz-ai-solutions-2.workers.dev/mcp
+Route: FDE Hackathon
+
+## My decisions
+
+### Step 16 setup (instruction 1, 2026-12-22)
+
+- **Copied from step 15** following "Copying a step" in AGENTS.md: source and config only (no README, NOTES, screenshots, `node_modules`, `.cloudflare` or `dist`). Every `learn-mcp-step-15` name became `learn-mcp-step-16`, `.dev.vars.step-15` became `.dev.vars.step-16`, and CI is `.github/workflows/step-16.yml`, which watches `step-16-security-hardening/**`.
+- **Second Cloudflare account, same profile:** the `step14-account` `cf` profile is now bound to `step-16-security-hardening/` too (`cf auth activate`). The binding lives in the CLI's config on my computer; no token is in the repo.
+- **Step 16's own resources, in the second account:** D1 `learn-mcp-step-16-auth` (`422ad13f-af67-477c-9dc2-dc2db27115c1`), KV `learn-mcp-step-16-config` (`2bb4e03d835e4b14b2907c8c608c3c54`), and queues `learn-mcp-step-16-order-imports` and `learn-mcp-step-16-order-imports-dlq`. The Worker `learn-mcp-step-16` and Workflow `learn-mcp-step-16-sales-report` are created on the first deploy.
+- **Hyperdrive reused:** step 14's `learn-mcp-step-14-db` (`107fa08ce6864eca871048feb002f94f`) and `learn-mcp-step-14-tenant-northwind` (`04dc28a363154f4dafec220680f0ec10`), both as `stockroom_connector` with caching off.
+- **No new Neon branch:** Neon is at 10 of 10 branches. Steps 11 to 16 share the `step-11` branch and steps 10 to 16 share Northwind's `step-10` branch, so any Neon migration step 16 adds must stay additive. No Neon migration was run and no connector password was reset in this setup.
+- **Env files:** copied by a script that printed no values. `.dev.vars` has a freshly generated `BETTER_AUTH_SECRET`; `.dev.vars.step-16` and `.dev.vars.tenant-northwind` are unchanged copies. All three are git-ignored.
+- **Compatibility date:** `2026-12-22`, today's date in UTC.
+
+### Still to do by hand
+
+- Set the production `BETTER_AUTH_SECRET` in my own terminal, then deploy.
+- Sign up again (the new D1 has no users), create the companies, and register them in the shared `tenants` table with sample orders.
+
+### Tests
+
+- After the copy: `npm run typecheck` passes and all 599 tests pass (27 files), run in two halves.
+- Running the halves at the same time failed: both alter the same Postgres role during setup, and the 5-second statement-timeout test in `router.test.ts` ran over its limit under load. Each passes when run without the other.

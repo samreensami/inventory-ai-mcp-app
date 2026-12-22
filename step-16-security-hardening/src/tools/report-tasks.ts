@@ -1,0 +1,76 @@
+import { type McpServer, ProtocolError, ProtocolErrorCode, inputResponse } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { RecoverableError, forTenant } from "../db/tenant";
+import { cancelRun, findRun, type RunRow } from "../reports/store";
+import { sendConfirmation, terminateRun } from "../reports/runner";
+import { CONFIRM_KEY, TASKS_EXTENSION, toTask, withEngineCheck } from "../reports/task";
+import { type TenantContext, requireTenant } from "../tenant/context";
+
+// Step 14: the Tasks extension's methods, for report runs started by
+// generate_sales_report. Every call is authenticated (the tenant comes from
+// the verified token, membership re-checked on this request) and every task
+// is checked against the caller's company AND user: a task is its starter's.
+// Another company's task, another user's task, a malformed ID and a missing
+// one all get the same answer, so a guessed ID reveals nothing.
+
+/** The spec's error for an unknown task (-32602), used for every "not yours" too. */
+function notFound(): ProtocolError {
+  return new ProtocolError(ProtocolErrorCode.InvalidParams, "Failed to retrieve task: Task not found");
+}
+
+const taskIdParams = z.object({ taskId: z.string().max(100) });
+
+
+/** The caller's own run, or the "not found" error. */
+async function ownRun(tenant: TenantContext, taskId: string): Promise<RunRow> {
+  if (!z.uuid().safeParse(taskId).success) throw notFound();
+  let row: RunRow | null;
+  try {
+    row = await forTenant(tenant, (db) => findRun(db, taskId));
+  } catch (error) {
+    if (error instanceof RecoverableError) throw notFound();
+    throw new ProtocolError(ProtocolErrorCode.InternalError, "The sales database did not respond. Try again in a moment.");
+  }
+  // findRun already hides other companies' runs; this hides other users' runs.
+  if (!row || row.started_by !== tenant.userId) throw notFound();
+  return withEngineCheck(row);
+}
+
+export function registerReportTasks(server: McpServer): void {
+  const low = server.server;
+  low.registerCapabilities({ extensions: { [TASKS_EXTENSION]: {} } });
+
+  low.setRequestHandler("tasks/get", { params: taskIdParams }, async ({ taskId }, ctx) => {
+    const tenant = requireTenant(ctx);
+    return { ...toTask(await ownRun(tenant, taskId)) };
+  });
+
+  // The SDK lifts params.inputResponses (the multi-round-trip field) into
+  // ctx.mcpReq.inputResponses before the handler runs.
+  low.setRequestHandler("tasks/update", { params: taskIdParams }, async ({ taskId }, ctx) => {
+    const tenant = requireTenant(ctx);
+    const row = await ownRun(tenant, taskId);
+    // Answers to questions that aren't outstanding are ignored (the spec's rule).
+    if (toTask(row).status !== "input_required") return {};
+    const answer = inputResponse(ctx.mcpReq.inputResponses, CONFIRM_KEY);
+    if (answer.kind !== "elicit") return {};
+    // Untrusted input: only a literal true counts as yes.
+    const accepted = answer.action === "accept" && answer.content?.confirm === true;
+    // Who answered comes from this request's verified tenant, never from the answer.
+    // The Workflow re-checks that it is the starter and that they are still a member.
+    await sendConfirmation(row.run_id, { userId: tenant.userId, requestId: tenant.requestId, accepted });
+    return {};
+  });
+
+  low.setRequestHandler("tasks/cancel", { params: taskIdParams }, async ({ taskId }, ctx) => {
+    const tenant = requireTenant(ctx);
+    const row = await ownRun(tenant, taskId);
+    const status = toTask(row).status;
+    // A finished task stays as it is.
+    if (status !== "working" && status !== "input_required") return {};
+    // Record why first, so tasks/get says "cancelled" even before the engine stops.
+    await forTenant(tenant, (db) => cancelRun(db, row.run_id, "Cancelled by the person who started the report."));
+    await terminateRun(row.run_id);
+    return {};
+  });
+}
