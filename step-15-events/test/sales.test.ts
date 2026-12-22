@@ -263,6 +263,10 @@ describe("tools/list", () => {
         "approve_report",
         // Step 14: the same report as an MCP task.
         "generate_sales_report",
+        // Step 15: events, with list_recent_events as the fallback.
+        "subscribe_to_events",
+        "unsubscribe_from_events",
+        "list_recent_events",
       ].sort(),
     );
     // Writes: an order, the settings, an invitation, a removal, a policy, the playbook.
@@ -280,6 +284,9 @@ describe("tools/list", () => {
       "start_sales_report",
       "approve_report",
       "generate_sales_report",
+      // Step 15: the caller's own subscriptions, in their UserState.
+      "subscribe_to_events",
+      "unsubscribe_from_events",
     ]);
     // Destructive: replaces old settings, an old policy or an old playbook, or takes someone's access away.
     const DESTRUCTIVE = new Set(["update_company_settings", "remove_member", "add_policy_document", "update_company_playbook", "clear_draft"]);
@@ -288,7 +295,7 @@ describe("tools/list", () => {
       expect(tool.annotations?.destructiveHint, tool.name).toBe(DESTRUCTIVE.has(tool.name));
       // create_order makes a new order on every call; add_to_draft adds the quantities again;
       // bulk_import_orders starts a new import. submit_draft IS idempotent: a repeat returns the order it already saved.
-      expect(tool.annotations?.idempotentHint, tool.name).toBe(!["create_order", "add_to_draft", "bulk_import_orders", "start_sales_report", "generate_sales_report"].includes(tool.name));
+      expect(tool.annotations?.idempotentHint, tool.name).toBe(!["create_order", "add_to_draft", "bulk_import_orders", "start_sales_report", "generate_sales_report", "subscribe_to_events"].includes(tool.name));
     }
   });
 });

@@ -2,6 +2,9 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { DatabaseUnavailableError, RecoverableError, forTenant } from "../db/tenant";
 import { createOrder } from "../sales/orders";
+import { recordOrderEvents } from "../events/outbox";
+import { publishAfterCommit } from "../events/publish";
+import { envelopeFor } from "../tenant/names";
 import { checkWriteLimit, ownerOf, userStateFor } from "../state/client";
 import type { Draft } from "../state/user-state";
 import { hasScope, requireTenant } from "../tenant/context";
@@ -214,10 +217,13 @@ export function registerDraftTools(server: McpServer): void {
       }
 
       let order;
+      let events;
       try {
-        order = await forTenant(tenant, (db) =>
-          createOrder(db, { customer: draft.customer!, order_date: date, items: draft.items }),
-        );
+        // Step 15: the order and its events (the outbox rows) in ONE transaction.
+        ({ order, events } = await forTenant(tenant, async (db) => {
+          const created = await createOrder(db, { customer: draft.customer!, order_date: date, items: draft.items });
+          return { order: created, events: await recordOrderEvents(db, envelopeFor(tenant), created) };
+        }));
       } catch (error) {
         if (error instanceof RecoverableError) {
           await release(false);
@@ -233,6 +239,8 @@ export function registerDraftTools(server: McpServer): void {
         await release(false);
         throw error;
       }
+
+      await publishAfterCommit([...events.created, ...events.stuck]);
 
       try {
         await state.completeSubmit(owner, draft.draft_id, JSON.stringify(order));

@@ -1,6 +1,8 @@
 import { DatabaseUnavailableError, findPlacement, forTenant } from "../db/tenant";
 import { recheckEnvelope } from "../tenant/envelope";
 import { type ImportMessage, importMessageSchema } from "./message";
+import { handleEventMessage } from "../events/consumer";
+import { isEventMessage } from "../events/message";
 import { type BatchOutcome, failDeadBatch, processBatch, stopImport } from "./store";
 
 // Step 12: the queue consumers, run by queue() in src/index.ts, in the same
@@ -119,7 +121,9 @@ async function handleDeadLetter(message: Message): Promise<void> {
 export async function handleQueueBatch(batch: MessageBatch, deadLetter: boolean): Promise<void> {
   for (const message of batch.messages) {
     try {
-      await (deadLetter ? handleDeadLetter(message) : handleImport(message));
+      // Step 15: the same queue also carries "publish this event" messages.
+      if (isEventMessage(message.body)) await handleEventMessage(message, deadLetter);
+      else await (deadLetter ? handleDeadLetter(message) : handleImport(message));
     } catch (error) {
       console.error(`import message ${message.id} failed:`, error instanceof Error ? error.message : String(error));
       message.retry({ delaySeconds: backoff(message.attempts) });

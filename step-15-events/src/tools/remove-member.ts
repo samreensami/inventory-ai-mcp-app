@@ -1,4 +1,4 @@
-import { checkWriteLimit } from "../state/client";
+import { checkWriteLimit, ownerOf, userStateFor } from "../state/client";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { MemberError, removeMember } from "../company/members";
@@ -48,9 +48,14 @@ export function registerRemoveMember(server: McpServer): void {
             "Call list_company_members to check before trying again.",
         );
       }
+      // Step 15: end their event subscriptions in this company too (the Events
+      // extension: revoked access ends subscriptions). Best effort: the event
+      // consumer already skips anyone who is no longer a member.
+      const gone = ownerOf({ orgId: tenant.orgId, userId: removed.userId });
+      await userStateFor(gone).unsubscribeEvents(gone, null).catch(() => {});
       return {
         content: [{ type: "text", text: `Removed ${removed.email} (${removed.role}) from your company. Their next request will be refused.` }],
-        structuredContent: { ...removed },
+        structuredContent: { email: removed.email, role: removed.role },
       };
     },
   );

@@ -44,6 +44,10 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   approve_report: { run_id: "00000000-0000-4000-8000-000000000000" },
   // Step 14: the report as a task.
   generate_sales_report: { from_month: "2026-01", to_month: "2026-03" },
+  // Step 15: events.
+  subscribe_to_events: { events: ["order.created"] },
+  unsubscribe_from_events: {},
+  list_recent_events: {},
 };
 
 /**

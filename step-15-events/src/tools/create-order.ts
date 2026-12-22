@@ -4,6 +4,9 @@ import { z } from "zod";
 import { hasScope, requireTenant } from "../tenant/context";
 import { DatabaseUnavailableError, RecoverableError, forTenant } from "../db/tenant";
 import { createOrder } from "../sales/orders";
+import { recordOrderEvents } from "../events/outbox";
+import { publishAfterCommit } from "../events/publish";
+import { envelopeFor } from "../tenant/names";
 import { missingScope, toolError } from "./errors";
 
 /** Today in UTC, worked out in code rather than with current_date in SQL. */
@@ -100,8 +103,13 @@ export function registerCreateOrder(server: McpServer): void {
       if (date < "2000-01-01") return toolError(`The order date ${date} is too far in the past. Check the year.`);
 
       let order;
+      let events;
       try {
-        order = await forTenant(tenant, (db) => createOrder(db, { customer, order_date: date, items }));
+        // Step 15: the order and its events (the outbox rows) in ONE transaction.
+        ({ order, events } = await forTenant(tenant, async (db) => {
+          const created = await createOrder(db, { customer, order_date: date, items });
+          return { order: created, events: await recordOrderEvents(db, envelopeFor(tenant), created) };
+        }));
       } catch (error) {
         if (error instanceof RecoverableError) return toolError(`Nothing was saved. ${error.message}`);
         if (error instanceof DatabaseUnavailableError) {
@@ -114,6 +122,10 @@ export function registerCreateOrder(server: McpServer): void {
         }
         throw error;
       }
+
+      // Committed: now queue the events (and any older ones still waiting).
+      // Never throws, so the order's answer doesn't depend on the queue.
+      await publishAfterCommit([...events.created, ...events.stuck]);
 
       const lines = order.lines.map((l) => `- ${l.product}: ${l.quantity} x ${l.unit_price} = ${l.amount}`);
       return {

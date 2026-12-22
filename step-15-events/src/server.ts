@@ -26,6 +26,7 @@ import { registerGetReportStatus } from "./tools/get-report-status";
 import { registerApproveReport } from "./tools/approve-report";
 import { registerGenerateSalesReport } from "./tools/generate-sales-report";
 import { registerReportTasks } from "./tools/report-tasks";
+import { registerEventTools } from "./tools/events";
 
 // Every list and read result here depends on who is asking, so none of it may
 // sit in a shared cache where one company's answer could reach another.
@@ -45,7 +46,7 @@ export function createServer(): McpServer {
   const server = new McpServer(
     {
       name: "learn-mcp-step-15",
-      version: "0.11.0",
+      version: "0.12.0",
     },
     {
       cacheHints: {
@@ -108,6 +109,11 @@ export function createServer(): McpServer {
   // tools above stay as the fallback for clients without Tasks.
   registerGenerateSalesReport(server);
   registerReportTasks(server);
+
+  // Step 15: events (order.created, sales.threshold_reached). Written to the
+  // outbox with the order, published through the queue, delivered to the
+  // company's subscribed members; list_recent_events is the fallback.
+  registerEventTools(server);
 
   // Widgets (step 9): the ui:// resources that MCP Apps hosts render for
   // list_orders, get_sales_summary and prepare_order. The HTML is the same for every company; the data arrives

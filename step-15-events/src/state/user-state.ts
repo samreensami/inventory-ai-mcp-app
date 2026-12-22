@@ -6,7 +6,11 @@ import { DurableObject } from "cloudflare:workers";
 // strongly consistent for that one person:
 //   * a draft order, built over several messages, until submit_draft saves it
 //     in Neon (the source of truth for orders);
-//   * a rate-limit window: at most 20 write-tool calls a minute.
+//   * a rate-limit window: at most 20 write-tool calls a minute;
+//   * step 15: which events the person subscribed to (and their webhook, if
+//     any), the event IDs already delivered to them (so a queue delivering a
+//     message twice delivers the event once), and the last threshold event
+//     sent for each month.
 // A Durable Object handles one call at a time, so two simultaneous calls can
 // never both read "19 calls so far" and both pass, the race a KV counter has.
 // The /mcp handler stays stateless; only this object keeps state.
@@ -42,6 +46,23 @@ export interface Draft {
   uncertain: boolean;
 }
 
+
+/** Step 15: one of the user's event subscriptions. */
+export interface EventSubscription {
+  name: string;
+  /** Null: no webhook, the user reads events with list_recent_events. */
+  webhook_url: string | null;
+  subscribed_at: string;
+}
+
+/** Step 15: what acceptEvent decided for this user. */
+export type EventAcceptance =
+  | { status: "deliver"; webhookUrl: string | null; webhookSecret: string | null }
+  | { status: "duplicate" }
+  | { status: "not_subscribed" };
+
+/** How long a delivered event ID is remembered: far longer than any queue retry. */
+export const SEEN_EVENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type WriteSlot = { allowed: true } | { allowed: false; retryAfterSeconds: number };
 
@@ -85,6 +106,10 @@ export class UserState extends DurableObject<Env> {
         CREATE TABLE IF NOT EXISTS last_submission (
           id INTEGER PRIMARY KEY CHECK (id = 1), draft_id TEXT NOT NULL, order_json TEXT NOT NULL, submitted_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS write_calls (at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS event_subscriptions (
+          name TEXT PRIMARY KEY, webhook_url TEXT, webhook_secret TEXT, subscribed_at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS seen_events (event_id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS threshold_sent (month TEXT PRIMARY KEY, threshold REAL NOT NULL, at INTEGER NOT NULL);
       `);
     });
   }
@@ -259,6 +284,84 @@ export class UserState extends DurableObject<Env> {
       "UPDATE draft SET submitting_until = NULL, uncertain = ? WHERE draft_id = ?",
       maybeSaved ? 1 : 0, draftId,
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // Step 15: event subscriptions, kept per user (NOTES.md explains why here
+  // and not in one object per company).
+
+  async subscribeEvents(owner: Owner, names: string[], webhookUrl: string | null, webhookSecret: string | null, now: number = Date.now()): Promise<EventSubscription[]> {
+    this.checkOwner(owner);
+    for (const name of names) {
+      this.sql.exec(
+        `INSERT INTO event_subscriptions (name, webhook_url, webhook_secret, subscribed_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (name) DO UPDATE SET webhook_url = excluded.webhook_url, webhook_secret = excluded.webhook_secret`,
+        name, webhookUrl, webhookSecret, now,
+      );
+    }
+    return this.readSubscriptions();
+  }
+
+  /** Removes the named subscriptions, or all of them when `names` is null. */
+  async unsubscribeEvents(owner: Owner, names: string[] | null): Promise<EventSubscription[]> {
+    this.checkOwner(owner);
+    if (names === null) this.sql.exec("DELETE FROM event_subscriptions");
+    else for (const name of names) this.sql.exec("DELETE FROM event_subscriptions WHERE name = ?", name);
+    return this.readSubscriptions();
+  }
+
+  async listSubscriptions(owner: Owner): Promise<EventSubscription[]> {
+    this.checkOwner(owner);
+    return this.readSubscriptions();
+  }
+
+  /** Never includes the signing secret: it is shown once, when it is made. */
+  private readSubscriptions(): EventSubscription[] {
+    return this.sql
+      .exec<{ name: string; webhook_url: string | null; subscribed_at: number }>(
+        "SELECT name, webhook_url, subscribed_at FROM event_subscriptions ORDER BY name",
+      )
+      .toArray()
+      .map((r) => ({ name: r.name, webhook_url: r.webhook_url, subscribed_at: new Date(r.subscribed_at).toISOString() }));
+  }
+
+  /**
+   * Called by the event consumer for each current member of the company.
+   * Decides, in one step (a Durable Object runs one call at a time, so two
+   * copies of the same event can't both pass):
+   *   not subscribed  -> nothing;
+   *   seen this ID    -> duplicate, nothing (the queue delivered it twice);
+   *   a threshold event for a month and threshold already sent -> duplicate;
+   *   otherwise       -> record it and deliver.
+   */
+  async acceptEvent(
+    owner: Owner,
+    event: { eventId: string; name: string; month?: string | undefined; threshold?: number | undefined },
+    now: number = Date.now(),
+  ): Promise<EventAcceptance> {
+    this.checkOwner(owner);
+    const sub = this.sql
+      .exec<{ webhook_url: string | null; webhook_secret: string | null }>("SELECT webhook_url, webhook_secret FROM event_subscriptions WHERE name = ?", event.name)
+      .toArray()[0];
+    if (!sub) return { status: "not_subscribed" };
+
+    this.sql.exec("DELETE FROM seen_events WHERE at <= ?", now - SEEN_EVENT_TTL_MS);
+    const seen = this.sql.exec("SELECT 1 FROM seen_events WHERE event_id = ?", event.eventId).toArray().length > 0;
+    if (seen) return { status: "duplicate" };
+
+    if (event.name === "sales.threshold_reached" && event.month !== undefined && event.threshold !== undefined) {
+      const last = this.sql
+        .exec<{ threshold: number }>("SELECT threshold FROM threshold_sent WHERE month = ?", event.month)
+        .toArray()[0];
+      if (last && last.threshold >= event.threshold) return { status: "duplicate" };
+      this.sql.exec(
+        `INSERT INTO threshold_sent (month, threshold, at) VALUES (?, ?, ?)
+         ON CONFLICT (month) DO UPDATE SET threshold = excluded.threshold, at = excluded.at`,
+        event.month, event.threshold, now,
+      );
+    }
+    this.sql.exec("INSERT INTO seen_events (event_id, at) VALUES (?, ?)", event.eventId, now);
+    return { status: "deliver", webhookUrl: sub.webhook_url, webhookSecret: sub.webhook_secret };
   }
 
   // -------------------------------------------------------------------------

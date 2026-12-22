@@ -116,7 +116,7 @@ export async function inviteMember(
  * Removes the member with `email` from the CALLER's company. Their next call
  * is refused, because /mcp checks membership on every request.
  */
-export async function removeMember(ctx: Pick<TenantContext, "orgId" | "userId">, email: string): Promise<{ email: string; role: Role }> {
+export async function removeMember(ctx: Pick<TenantContext, "orgId" | "userId">, email: string): Promise<{ email: string; role: Role; userId: string }> {
   const db = await adapter();
   const address = email.trim().toLowerCase();
   // The same answer whether the person doesn't exist at all or belongs only to
@@ -147,5 +147,5 @@ export async function removeMember(ctx: Pick<TenantContext, "orgId" | "userId">,
     ],
   });
   const roles = member.role.split(",").map((r) => r.trim());
-  return { email: address, role: roles.includes("admin") || roles.includes("owner") ? "admin" : "member" };
+  return { email: address, role: roles.includes("admin") || roles.includes("owner") ? "admin" : "member", userId: user.id };
 }

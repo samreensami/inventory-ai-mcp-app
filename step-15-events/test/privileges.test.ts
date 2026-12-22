@@ -54,6 +54,8 @@ describe("the Worker's database role", () => {
       "report_runs",
       "report_parts",
       "reports",
+      "event_outbox",
+      "company_event_settings",
     ];
     const kinds = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"];
     const rows = await ownerSql<{ table: string; privilege: string }>(
@@ -65,6 +67,10 @@ describe("the Worker's database role", () => {
     );
     expect(rows.map((r) => `${r.table} ${r.privilege}`)).toEqual([
       "categories SELECT",
+      // Step 15: the monthly sales target, read with the settings and written by admins.
+      "company_event_settings INSERT",
+      "company_event_settings SELECT",
+      "company_event_settings UPDATE",
       // Step 10: the playbook is read by members (its skill) and written by admins (the tool checks the role).
       "company_playbooks INSERT",
       "company_playbooks SELECT",
@@ -74,6 +80,9 @@ describe("the Worker's database role", () => {
       "company_settings SELECT",
       "company_settings UPDATE",
       "customers SELECT",
+      // Step 15: outbox rows are inserted and read; only published_at is updated (a column grant).
+      "event_outbox INSERT",
+      "event_outbox SELECT",
       // Step 12: an import's rows are inserted once and never changed; the import itself is inserted and its status updated.
       "import_rows INSERT",
       "import_rows SELECT",
@@ -138,8 +147,9 @@ describe("row-level security", () => {
       `SELECT "table", enabled, forced FROM (${COMPANY_TABLES}) t ORDER BY 1`,
     );
     // 10 from step 6, tenants and company_settings (step 7), policy_documents and policy_passages (step 8),
-    // company_playbooks (step 10), imports and import_rows (step 12), report_runs, report_parts and reports (step 13)
-    expect(tables.length).toBe(20);
+    // company_playbooks (step 10), imports and import_rows (step 12), report_runs, report_parts and reports (step 13),
+    // event_outbox and company_event_settings (step 15)
+    expect(tables.length).toBe(22);
     expect(tables.filter((t) => !t.enabled || !t.forced).map((t) => t.table)).toEqual([]);
   });
 

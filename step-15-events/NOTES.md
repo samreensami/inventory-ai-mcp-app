@@ -18,6 +18,58 @@ Route: FDE Hackathon
 - **Compatibility date:** `2026-12-21`, today's date in UTC.
 - **Still to do by hand before deploying:** run `npx cf workers secrets update BETTER_AUTH_SECRET` in my own terminal (from `step-15-events/`).
 
+### How Events delivery works (instruction 2)
+
+- **Poll:** the client calls `events/poll` with a cursor and gets the events since then, plus how long to wait (`nextPollMs`) before the next poll.
+- **Push:** the client keeps an `events/stream` request open and the server sends each event down it as a notification.
+- **Webhook:** the client registers an https URL with `events/subscribe`, and the server POSTs each event there (signed, on a renewable lease).
+- **Support:** every event has a stable `eventId` for dedup. From the [client matrix](https://modelcontextprotocol.io/extensions/client-matrix) (checked 2026-12-22): Claude web and Desktop have no Events support, Claude Code supports poll and push, and ChatGPT supports webhook. So this server offers tools that work everywhere: `subscribe_to_events`, `unsubscribe_from_events`, and the `list_recent_events` fallback, which works like poll.
+
+### Events design (instructions 3 to 5)
+
+- **Events** (`src/events/types.ts`, documented there):
+  - `order.created` carries `{ order_id, total, customer }`.
+  - `sales.threshold_reached` carries `{ month, total, threshold }` (`threshold` is the monthly target), and is sent at most once per month and target. A target reached by a bulk import, or by an older step on the same database, is reported by the next `create_order` dated in that month.
+  - A webhook gets `{ eventId, name, timestamp, data }`. Payload text is data, not instructions.
+- **Monthly target:** a new company setting, `monthly_sales_target` (0 = off), in its own table `company_event_settings`. `sales_threshold` keeps its step 7 meaning (a large single order), which the monthly-sales-review skill and steps 10 to 14 still use.
+- **Transactional outbox:** migration `0014_event_outbox.sql` only creates two new tables (`event_outbox` and `company_event_settings`) with their index, policies and grants, RLS forced. It alters nothing that exists, because the branches are shared with steps 10 to 14.
+  - `create_order` and `submit_draft` insert the order and its events in one `forTenant` transaction. A rolled-back order writes no event.
+  - The month's total is read under the company's order-number lock, and `dedup_key` lets only one order write the event.
+- **Publishing:** events are sent after COMMIT to step 15's queue (`learn-mcp-step-15-order-imports`) as messages of kind `event-publish`, holding only the tenant envelope and the event ID.
+  - If a send fails, nothing is lost. The row stays unpublished, and the next order in the company re-sends rows older than a minute (the relay). Known gap: there is no timer, so in a quiet company a stuck event waits for the next order.
+- **Consumer** (`src/events/consumer.ts`):
+  - It reads the event from the company's outbox under RLS, so a forged envelope finds nothing.
+  - It lists the company's current members from D1, so removed members are skipped.
+  - It offers the event to each member's UserState, then marks the row published.
+- **Dedup:**
+  - Every event has a unique UUID `event_id`.
+  - Each UserState remembers delivered IDs for 7 days and the last threshold sent per month, so a repeated queue message delivers nothing new.
+  - The outbox's `dedup_key` prevents a second row for the same order or month.
+- **Removed members:** they get no events (the consumer uses current membership), and `remove_member` also clears their subscriptions in that company.
+- **Webhooks** (`src/events/webhook.ts`): checked when subscribing and again before each delivery.
+  - The URL must use https on port 443, with no user name or password, and a DNS name rather than an IP address.
+  - Localhost, single-label names and internal suffixes are refused. Every A and AAAA address (looked up through DNS-over-HTTPS) must be public.
+  - Redirects are not followed.
+  - Signed with HMAC-SHA256 in the Standard Webhooks format (`webhook-id`, `webhook-timestamp`, `webhook-signature`). Each `subscribe_to_events` call with a webhook makes a new secret, shown once in the result and kept in the user's `UserState`. Events chosen in the same call share it.
+  - Known gaps: the secret passes through the chat; a failed webhook isn't retried (`list_recent_events` still has the event); the endpoint isn't verified before the first delivery; DNS rebinding between our lookup and `fetch` is caught only at the next check.
+- **Bulk imports** don't send `order.created` (1,000 events per import would bury subscribers).
+
+### Where subscriptions live: per user, not per company
+
+- **Choice:** subscriptions, seen event IDs and last-threshold-sent live in each user's `UserState` object (`org:<orgId>:user:<userId>`).
+- **Why:** it reuses step 11's object, with no new Durable Object class or migration. Each person's state is isolated by name and checked by `checkOwner`. A removed member's object is simply never asked.
+- **Cost:** a company-wide event must find every subscriber. The consumer lists every member from D1 and calls each member's object, so one event costs one RPC per member, even for members who never subscribed. That's fine for small distributors, but slow for a company with thousands of members.
+- **The alternative:** one object per company (`companyObjectName`) would hold every member's subscriptions in one place, making fan-out a single call. But it puts everyone's webhooks in one object, every subscribe for the company competes for that one object, and removing a member means also cleaning that shared list.
+
+### Example flow: an event leads to a task or widget (instruction 5)
+
+1. An admin sets `monthly_sales_target` to 500,000 with `update_company_settings`. A member subscribes with "tell me when we hit our monthly target".
+2. An order pushes May 2026 past 500,000, so `create_order` commits the order and a `sales.threshold_reached` outbox row together, and the queue delivers it.
+3. In Claude (no Events support), the user asks "any news?" and the model calls `list_recent_events`. It returns `{ month: "2026-05", total: 512300, threshold: 500000 }` with a `suggested_next_step`.
+4. The model offers either `generate_sales_report` with `from_month`/`to_month` `2026-05` (a report task with the TaskStatus widget) or `get_sales_summary` from `2026-05-01` (the sales chart widget). For `order.created`, it offers `list_orders` (the orders table widget).
+
 ### Tests
 
 - After the copy: `npm run typecheck` passes and `npm test` passes (26 files, 552 tests).
+- After instructions 2 to 5: `test/events.test.ts` covers the outbox (written with the order, none on rollback, one threshold event), `list_recent_events` (only this company's events, cursor), no cross-company delivery (including a forged envelope), duplicate delivery ignored (same ID, and the same month's threshold), removed members getting nothing, `remove_member` clearing subscriptions, end to end through the queue, and the webhook URL checks (including no redirect).
+- After the pre-commit changes (own monthly target, signed webhooks): typecheck and every affected test file pass. Under heavy load on my computer some files hit their time limits (`cross-tenant`, `imports`, `events`); each passes when run alone. The full suite then passed in one run (27 files, 599 tests).

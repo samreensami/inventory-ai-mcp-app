@@ -18,8 +18,8 @@ export function registerGetCompanySettings(server: McpServer): void {
       title: "Get company settings",
       description:
         "Read the signed-in user's company settings: the currency its money is reported in (ISO 4217 code), the month its " +
-        "fiscal year starts (1 = January), and its sales threshold (an order total at or above this counts as a large " +
-        "sale; 0 means none). Report every amount in this currency.",
+        "fiscal year starts (1 = January), its sales threshold (an order total at or above this counts as a large " +
+        "sale; 0 means none), and its monthly sales target (reaching it sends the sales.threshold_reached event; 0 means none). Report every amount in this currency.",
       inputSchema,
       outputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -33,13 +33,14 @@ export function registerGetCompanySettings(server: McpServer): void {
         return databaseError("read the company settings");
       }
       const threshold = settings.sales_threshold > 0 ? `${settings.sales_threshold} ${settings.currency}` : "none";
+      const target = settings.monthly_sales_target > 0 ? `${settings.monthly_sales_target} ${settings.currency}` : "none";
       return {
         content: [
           {
             type: "text",
             text:
               `Currency: ${settings.currency}. Fiscal year starts in ${MONTHS[settings.fiscal_year_start_month - 1]}. ` +
-              `Sales threshold: ${threshold}.`,
+              `Sales threshold: ${threshold}. Monthly sales target: ${target}.`,
           },
         ],
         structuredContent: { settings },

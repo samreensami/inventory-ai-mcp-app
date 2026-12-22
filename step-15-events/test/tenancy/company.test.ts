@@ -9,7 +9,7 @@ import { ownerSql } from "../owner-db";
 // invitation link, and every attempt must fail.
 
 const configKv = (env as unknown as { CONFIG: KVNamespace }).CONFIG;
-const DEFAULTS = { currency: "PKR", fiscal_year_start_month: 7, sales_threshold: 0 };
+const DEFAULTS = { currency: "PKR", fiscal_year_start_month: 7, sales_threshold: 0, monthly_sales_target: 0 };
 const PASSWORD = "correct-horse-battery"; // test/helpers.ts createUser's throwaway password
 
 const settingsOf = (body: { result?: { structuredContent?: Record<string, unknown> } }) => body.result?.structuredContent?.settings;
@@ -78,7 +78,7 @@ describe("company settings", () => {
   it("an admin changes some settings; the rest stay; the change is stored in Neon with who made it", async () => {
     const body = await callTool(await tokenFor(admin), "update_company_settings", { currency: "usd", sales_threshold: 50000 });
     expect(body.result?.isError, textOf(body)).toBeFalsy();
-    expect(settingsOf(body)).toEqual({ currency: "USD", fiscal_year_start_month: 7, sales_threshold: 50000 });
+    expect(settingsOf(body)).toEqual({ currency: "USD", fiscal_year_start_month: 7, sales_threshold: 50000, monthly_sales_target: 0 });
     expect(await ownerSql(`SELECT currency, updated_by FROM company_settings WHERE org_id = $1`, [admin.orgId])).toEqual([
       { currency: "USD", updated_by: admin.userId },
     ]);

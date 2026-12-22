@@ -1,0 +1,314 @@
+import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { fanOut } from "../src/events/consumer";
+import { EVENT_QUEUE, type EventMessage } from "../src/events/message";
+import { eventMessages } from "../src/events/publish";
+import { checkWebhookUrl, deliverWebhook, isPrivateAddress, newWebhookSecret, signWebhook } from "../src/events/webhook";
+import worker from "../src/index";
+import { ownerOf, userStateFor } from "../src/state/client";
+import { type TestUser, addMember, callTool, createUser, removeMember, tokenFor } from "./helpers";
+import { ownerSql } from "./owner-db";
+import { seedFixture } from "./sales-fixture";
+
+// Step 15: events. The outbox (written with the order, or not at all), the
+// threshold event, list_recent_events, delivery through the queue consumer,
+// and the three promises: no cross-company events, a duplicate delivery is
+// ignored, and a removed member gets nothing. Webhook URLs are checked with a
+// fake DNS resolver, so the tests need no network.
+
+let alpha: TestUser; // company A's admin
+let alphaMember: TestUser; // a member of company A
+let beta: TestUser; // company B's admin
+let alphaToken: string;
+let betaToken: string;
+
+const ORDER = { customer: "Beta Stores", order_date: "2026-05-10", items: [{ product: "Tea 1kg", quantity: 2 }] };
+
+async function outbox(orgId: string) {
+  return ownerSql<{ event_id: string; name: string; payload: Record<string, unknown>; actor_user_id: string; request_id: string; published_at: Date | null }>(
+    `SELECT event_id::text AS event_id, name, payload, actor_user_id, request_id::text AS request_id, published_at
+     FROM event_outbox WHERE org_id = $1 ORDER BY seq`,
+    [orgId],
+  );
+}
+
+const subscribe = (user: TestUser, orgId: string, names: string[]) => {
+  const owner = ownerOf({ orgId, userId: user.userId });
+  return userStateFor(owner).subscribeEvents(owner, names, null, null);
+};
+
+/** What a user's UserState would say about this event now: "deliver" means they never got it. */
+const wouldAccept = (user: TestUser, orgId: string, eventId: string) => {
+  const owner = ownerOf({ orgId, userId: user.userId });
+  return userStateFor(owner).acceptEvent(owner, { eventId, name: "order.created" });
+};
+
+const syntheticEvent = () => ({
+  eventId: crypto.randomUUID(),
+  name: "order.created",
+  timestamp: new Date().toISOString(),
+  data: { order_id: "1", total: 100, customer: "Beta Stores" },
+});
+
+beforeAll(async () => {
+  alpha = await createUser("Events company A");
+  beta = await createUser("Events company B");
+  alphaMember = await createUser("Events member");
+  await seedFixture(alpha.orgId);
+  await seedFixture(beta.orgId);
+  await addMember(alphaMember, alpha.orgId, "member");
+  alphaToken = await tokenFor(alpha);
+  betaToken = await tokenFor(beta);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("the transactional outbox", () => {
+  it("create_order writes order.created in the same transaction, with the tenant envelope and the documented payload", async () => {
+    const body = await callTool(alphaToken, "create_order", ORDER);
+    expect(body.result?.isError).toBeFalsy();
+    const order = body.result?.structuredContent as { order_id: string; total: number; customer: string };
+
+    const rows = (await outbox(alpha.orgId)).filter((r) => r.payload.order_id === order.order_id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      name: "order.created",
+      payload: { order_id: order.order_id, total: order.total, customer: "Beta Stores" },
+      actor_user_id: alpha.userId,
+    });
+    expect(rows[0]!.request_id).toMatch(/^[0-9a-f-]{36}$/);
+    // Nothing more than the three promised fields.
+    expect(Object.keys(rows[0]!.payload).sort()).toEqual(["customer", "order_id", "total"]);
+  });
+
+  it("a rolled-back order writes no event", async () => {
+    const before = (await outbox(alpha.orgId)).length;
+    const body = await callTool(alphaToken, "create_order", { ...ORDER, items: [{ product: "No such product", quantity: 1 }] });
+    expect(body.result?.isError).toBe(true);
+    expect((await outbox(alpha.orgId)).length).toBe(before);
+  });
+
+  it("sales.threshold_reached is written once, when the month's sales reach the target", { timeout: 30_000 }, async () => {
+    // Company B's June has no sales; threshold 150. Each order is 2 x Tea 1kg = 100.
+    await ownerSql(
+      `INSERT INTO company_event_settings (org_id, monthly_sales_target) VALUES ($1, 150)`,
+      [beta.orgId],
+    );
+    const june = { ...ORDER, order_date: "2026-06-03" };
+    for (let i = 0; i < 3; i++) expect((await callTool(betaToken, "create_order", june)).result?.isError).toBeFalsy();
+
+    const crossings = (await outbox(beta.orgId)).filter((r) => r.name === "sales.threshold_reached");
+    expect(crossings).toHaveLength(1);
+    expect(crossings[0]!.payload).toEqual({ month: "2026-06", total: 200, threshold: 150 });
+  });
+
+  it("a target already reached without an event (an import, or an older step) is reported once by the next order", { timeout: 30_000 }, async () => {
+    // Fixture sales for March 2026 are 350 with no event: past the target of 150 already.
+    const march = { ...ORDER, order_date: "2026-03-25" };
+    for (let i = 0; i < 2; i++) expect((await callTool(betaToken, "create_order", march)).result?.isError).toBeFalsy();
+    const events = (await outbox(beta.orgId)).filter((r) => r.name === "sales.threshold_reached" && r.payload.month === "2026-03");
+    expect(events.map((e) => e.payload)).toEqual([{ month: "2026-03", total: 450, threshold: 150 }]);
+  });
+
+  it("the large-order sales_threshold never triggers the event", async () => {
+    const company = await createUser("Events company C");
+    await seedFixture(company.orgId);
+    const token = await tokenFor(company);
+    expect((await callTool(token, "update_company_settings", { sales_threshold: 1 })).result?.isError).toBeFalsy();
+    expect((await callTool(token, "create_order", ORDER)).result?.isError).toBeFalsy();
+    expect((await outbox(company.orgId)).map((r) => r.name)).toEqual(["order.created"]);
+  });
+});
+
+describe("list_recent_events (the fallback)", () => {
+  it("shows only the caller's company's events, with a suggested next step and a cursor", async () => {
+    const mine = await callTool(betaToken, "list_recent_events", {});
+    const out = mine.result?.structuredContent as { events: { eventId: string; name: string; suggested_next_step: string }[]; cursor: string };
+    const betaIds = new Set((await outbox(beta.orgId)).map((r) => r.event_id));
+    const alphaIds = new Set((await outbox(alpha.orgId)).map((r) => r.event_id));
+    expect(out.events.length).toBeGreaterThan(0);
+    for (const e of out.events) {
+      expect(betaIds.has(e.eventId)).toBe(true);
+      expect(alphaIds.has(e.eventId)).toBe(false);
+    }
+    const threshold = out.events.find((e) => e.name === "sales.threshold_reached");
+    expect(threshold?.suggested_next_step).toContain("generate_sales_report");
+
+    // After the cursor: nothing new yet.
+    const next = await callTool(betaToken, "list_recent_events", { after: out.cursor });
+    expect((next.result?.structuredContent as { events: unknown[] }).events).toEqual([]);
+  });
+});
+
+describe("delivery", () => {
+  it("one company never receives another company's events", async () => {
+    await subscribe(alpha, alpha.orgId, ["order.created"]);
+    await subscribe(beta, beta.orgId, ["order.created"]);
+    const event = syntheticEvent();
+
+    const result = await fanOut(alpha.orgId, event);
+    expect(result.delivered).toBe(1); // alpha only; alphaMember didn't subscribe
+    // Company B's subscriber never saw it: their object would still accept it as new.
+    expect(await wouldAccept(beta, beta.orgId, event.eventId)).toMatchObject({ status: "deliver" });
+  });
+
+  it("a message naming another company's event delivers nothing to that company", async () => {
+    // Company A's real event ID, in a message whose envelope says company B.
+    const alphaEvent = (await outbox(alpha.orgId))[0]!;
+    const forged: EventMessage = {
+      v: 1,
+      kind: "event-publish",
+      envelope: { orgId: beta.orgId, userId: beta.userId, requestId: crypto.randomUUID() },
+      eventId: alphaEvent.event_id,
+    };
+    const batch = createMessageBatch<EventMessage>(EVENT_QUEUE, [{ id: "forged", timestamp: new Date(), attempts: 1, body: forged }]);
+    await worker.queue(batch as MessageBatch);
+    const result = await getQueueResult(batch as MessageBatch, createExecutionContext());
+    expect(result.explicitAcks).toContain("forged");
+    // B looked in its own outbox under row-level security and found nothing to send.
+    expect(await wouldAccept(beta, beta.orgId, alphaEvent.event_id)).toMatchObject({ status: "deliver" });
+  });
+
+  it("a duplicate delivery is ignored", async () => {
+    await subscribe(alpha, alpha.orgId, ["order.created"]);
+    const event = syntheticEvent();
+    expect(await fanOut(alpha.orgId, event)).toMatchObject({ delivered: 1, duplicates: 0 });
+    expect(await fanOut(alpha.orgId, event)).toMatchObject({ delivered: 0, duplicates: 1 });
+  });
+
+  it("a threshold event for a month already sent is ignored, even with a new event ID", async () => {
+    const owner = ownerOf(alpha);
+    const state = userStateFor(owner);
+    await state.subscribeEvents(owner, ["sales.threshold_reached"], null, null);
+    const first = { eventId: crypto.randomUUID(), name: "sales.threshold_reached", month: "2026-02", threshold: 500 };
+    expect(await state.acceptEvent(owner, first)).toMatchObject({ status: "deliver" });
+    expect(await state.acceptEvent(owner, { ...first, eventId: crypto.randomUUID() })).toEqual({ status: "duplicate" });
+    // A higher threshold the same month is new news.
+    expect(await state.acceptEvent(owner, { ...first, eventId: crypto.randomUUID(), threshold: 900 })).toMatchObject({ status: "deliver" });
+  });
+
+  it("a removed member gets no events", async () => {
+    const leaver = await createUser("Events leaver");
+    await addMember(leaver, alpha.orgId, "member");
+    await subscribe(leaver, alpha.orgId, ["order.created"]);
+    await removeMember(leaver, alpha.orgId);
+
+    const event = syntheticEvent();
+    await fanOut(alpha.orgId, event);
+    expect(await wouldAccept(leaver, alpha.orgId, event.eventId)).toMatchObject({ status: "deliver" });
+  });
+
+  it("remove_member also ends the removed person's subscriptions", async () => {
+    const leaver = await createUser("Events leaver 2");
+    await addMember(leaver, alpha.orgId, "member");
+    await subscribe(leaver, alpha.orgId, ["order.created", "sales.threshold_reached"]);
+    const body = await callTool(alphaToken, "remove_member", { email: leaver.email });
+    expect(body.result?.isError).toBeFalsy();
+    const owner = ownerOf({ orgId: alpha.orgId, userId: leaver.userId });
+    expect(await userStateFor(owner).listSubscriptions(owner)).toEqual([]);
+  });
+
+  it("end to end: create_order's event goes through the queue to the subscriber and the outbox row is marked published", { timeout: 30_000 }, async () => {
+    await subscribe(alphaMember, alpha.orgId, ["order.created"]);
+    const body = await callTool(alphaToken, "create_order", { ...ORDER, order_date: "2026-05-11" });
+    const orderId = (body.result?.structuredContent as { order_id: string }).order_id;
+    let row;
+    for (let i = 0; i < 100; i++) {
+      row = (await outbox(alpha.orgId)).find((r) => r.payload.order_id === orderId);
+      if (row?.published_at) break;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    expect(row?.published_at).toBeTruthy();
+    // The member's object already has it, so a second copy would be a duplicate.
+    expect(await wouldAccept(alphaMember, alpha.orgId, row!.event_id)).toEqual({ status: "duplicate" });
+  });
+
+  it("queue messages carry the tenant envelope and the event ID only", () => {
+    const envelope = { orgId: "org-1", userId: "user-1", requestId: crypto.randomUUID() };
+    expect(eventMessages([{ eventId: "e-1", envelope }])).toEqual([{ v: 1, kind: "event-publish", envelope, eventId: "e-1" }]);
+  });
+});
+
+describe("subscribe_to_events", () => {
+  it("subscribes the caller in their own company, and refuses a webhook that isn't https", async () => {
+    const ok = await callTool(betaToken, "subscribe_to_events", { events: ["sales.threshold_reached"] });
+    expect(ok.result?.isError).toBeFalsy();
+    const owner = ownerOf(beta);
+    expect((await userStateFor(owner).listSubscriptions(owner)).map((s) => s.name)).toContain("sales.threshold_reached");
+
+    const bad = await callTool(betaToken, "subscribe_to_events", { events: ["order.created"], webhook_url: "http://example.com/hook" });
+    expect(bad.result?.isError).toBe(true);
+    expect(bad.result?.content?.[0]?.text).toContain("https://");
+  });
+});
+
+describe("webhook URL checks", () => {
+  const publicDns = async () => ["93.184.216.34"];
+
+  it("accepts a public https name", async () => {
+    expect(await checkWebhookUrl("https://hooks.example.org/stockroom", publicDns)).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ["http://hooks.example.org/x", "https"],
+    ["https://user:pw@hooks.example.org/x", "user name"],
+    ["https://hooks.example.org:8443/x", "port"],
+    ["https://localhost/x", "local"],
+    ["https://printer/x", "local"],
+    ["https://db.internal/x", "local"],
+    ["https://10.0.0.5/x", "private"],
+    ["https://169.254.169.254/latest/meta-data", "private"],
+    ["https://[::1]/x", "private"],
+    ["https://8.8.8.8/x", "DNS name"],
+  ])("refuses %s", async (url, words) => {
+    const check = await checkWebhookUrl(url, publicDns);
+    expect(check.ok).toBe(false);
+    if (!check.ok) expect(check.reason).toContain(words);
+  });
+
+  it("refuses a public-looking name that resolves to a private address", async () => {
+    const check = await checkWebhookUrl("https://sneaky.example.org/x", async () => ["93.184.216.34", "192.168.1.10"]);
+    expect(check).toMatchObject({ ok: false });
+  });
+
+  it("knows the private and reserved ranges", () => {
+    for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.0.1", "100.64.0.1", "0.0.0.0", "::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1", "64:ff9b::a00:1"]) {
+      expect(isPrivateAddress(ip), ip).toBe(true);
+    }
+    for (const ip of ["93.184.216.34", "1.1.1.1", "2606:4700:4700::1111"]) expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+
+  it("does not follow a redirect", async () => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 302, headers: { location: "https://10.0.0.1/" } }));
+    const result = await deliverWebhook("https://hooks.example.org/x", newWebhookSecret(), { hello: 1 }, "e-1", publicDns);
+    expect(result).toEqual({ delivered: false, reason: "redirect not followed" });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect((spy.mock.calls[0]![1] as RequestInit).redirect).toBe("manual");
+  });
+
+  it("signs with the Standard Webhooks HMAC (their published test vector)", async () => {
+    const signature = await signWebhook("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", "msg_p5jXN8AQM9LWM0D4loKWxJek", 1614265330, '{"test": 2432232314}');
+    expect(signature).toBe("v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=");
+  });
+
+  it("fanOut signs each webhook with that subscription's own secret, which is never listed", async () => {
+    const company = await createUser("Events company D");
+    const owner = ownerOf(company);
+    const secret = newWebhookSecret();
+    const listed = await userStateFor(owner).subscribeEvents(owner, ["order.created"], "https://hooks.example.org/x", secret);
+    expect(JSON.stringify(listed)).not.toContain(secret);
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
+    const event = syntheticEvent();
+    expect(await fanOut(company.orgId, event, publicDns)).toEqual({ delivered: 1, duplicates: 0, webhooksFailed: 0 });
+    const init = spy.mock.calls[0]![1] as RequestInit;
+    const headers = new Headers(init.headers);
+    expect(headers.get("webhook-id")).toBe(event.eventId);
+    expect(headers.get("webhook-signature")).toBe(
+      await signWebhook(secret, event.eventId, Number(headers.get("webhook-timestamp")), init.body as string),
+    );
+  });
+});
