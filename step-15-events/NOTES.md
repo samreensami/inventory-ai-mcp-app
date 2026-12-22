@@ -1,7 +1,38 @@
 # Step 15 notes: Events
 
-Live server: (not deployed yet) https://learn-mcp-step-15.techbitz-ai-solutions-2.workers.dev/mcp
+Live server: https://learn-mcp-step-15.techbitz-ai-solutions-2.workers.dev/mcp
 Route: FDE Hackathon
+
+## Test results in Claude and ChatGPT (2026-12-22)
+
+- **Claude (Northwind Retail)** and **ChatGPT (Riverside Supplies)** each subscribed to both events with no webhook, set a monthly target of 1,000 and created two orders (700 and 380).
+- **Events:** each company got two `order.created` events and one `sales.threshold_reached` (total 1,080, target 1,000).
+- **Isolation:** neither company saw the other's events. Both used the same customers and amounts, so the order IDs tell them apart: 1414 and 1415 for Northwind, 1551 and 1552 for Riverside. The outbox in each database shows the same.
+- **Not tested live:** webhook delivery. Only the automated tests cover it.
+
+### Client support
+
+- Claude and ChatGPT both read events by calling the `list_recent_events` fallback when asked. Nothing was pushed to either chat.
+- This server doesn't implement the native Events protocol (`events/poll`, `events/stream`, `events/subscribe`), so native push was not used. The [client matrix](https://modelcontextprotocol.io/extensions/client-matrix) (checked 2026-12-22) lists no Events support for Claude web and Desktop, and webhook support for ChatGPT.
+
+### Known gaps
+
+- No timer re-sends a stuck event: in a quiet company it waits for the next order.
+- A failed webhook isn't retried, and its endpoint isn't verified before the first delivery.
+- The webhook secret passes through the chat.
+- DNS rebinding between the lookup and the `fetch` is caught only at the next check.
+- Bulk imports don't send `order.created`.
+- Each event makes one call per company member, which would be slow with thousands of members.
+
+### Screenshots
+
+- `claude.png`: Claude, the second order and all three events.
+- `claude-subscribe.png`: Claude, subscribing and the first order.
+- `claude-events.png`: Claude, the target saved and the first event in `list_recent_events`.
+- `claude-isolation.png`: Claude, listing events again, only Northwind's three.
+- `chatgpt.png`: ChatGPT, Riverside's three events.
+- `chatgpt-subscribe.png`: ChatGPT, the same events and the suggested next steps.
+- `chatgpt-events.png`: a Claude (Northwind) screenshot saved under this name, to be replaced.
 
 ## My decisions
 
@@ -14,9 +45,9 @@ Route: FDE Hackathon
 - **No new Neon branch:** Neon is at 10 of 10 branches. Steps 11 to 15 share the `step-11` branch and steps 10 to 15 share Northwind's `step-10` branch, so any Neon migration step 15 adds must stay additive.
 - **Connector passwords:** not reset; `db:connector-password` was not run.
 - **Env files:** copied by a script that printed only true/false checks. `.dev.vars` has a freshly generated `BETTER_AUTH_SECRET`; `.dev.vars.step-15` and `.dev.vars.tenant-northwind` are unchanged copies. All three are git-ignored.
-- **Sign-in is new:** a fresh D1 means new users and company IDs, so I will sign up again and register the new companies in the shared `tenants` table before testing.
+- **Sign-in is new:** a fresh D1 means new users and company IDs, so I signed up again with two emails and registered the new companies in the shared `tenants` table: Northwind Retail (enterprise tier) and Riverside Supplies (shared tier), 140 sample orders each.
 - **Compatibility date:** `2026-12-21`, today's date in UTC.
-- **Still to do by hand before deploying:** run `npx cf workers secrets update BETTER_AUTH_SECRET` in my own terminal (from `step-15-events/`).
+- **Done by hand:** I set `BETTER_AUTH_SECRET`, applied migration 0014 and deployed.
 
 ### How Events delivery works (instruction 2)
 
@@ -73,3 +104,12 @@ Route: FDE Hackathon
 - After the copy: `npm run typecheck` passes and `npm test` passes (26 files, 552 tests).
 - After instructions 2 to 5: `test/events.test.ts` covers the outbox (written with the order, none on rollback, one threshold event), `list_recent_events` (only this company's events, cursor), no cross-company delivery (including a forged envelope), duplicate delivery ignored (same ID, and the same month's threshold), removed members getting nothing, `remove_member` clearing subscriptions, end to end through the queue, and the webhook URL checks (including no redirect).
 - After the pre-commit changes (own monthly target, signed webhooks): typecheck and every affected test file pass. Under heavy load on my computer some files hit their time limits (`cross-tenant`, `imports`, `events`); each passes when run alone. The full suite then passed in one run (27 files, 599 tests).
+
+
+## Defence video
+https://youtu.be/QzlBGsN1Z1c
+
+## Reflection
+- **What I learned:** The event is saved in the same database transaction as the order, so an order can never exist without its event. Every event carries the company ID, so only members of that company receive it.
+- **What was hard and how I got past it:** GitHub flagged a "Stripe secret" in my test. I checked and it was only the public Standard Webhooks example key, so I built it at runtime and closed the alert. In ChatGPT my first order only opened a form and was not saved, so the threshold event did not come until I pressed Place order.
+- **What I will learn next on my own:** Add retries for failed webhooks, and try native push events in Claude Code.
