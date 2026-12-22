@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { skillUri } from "../src/skills/source";
-import { type TestUser, addMember, callTool, createUser, postMcp, tokenFor } from "./helpers";
+import { type TestUser, addMember, callTool, createUser, postMcp, tokenFor, expectMissingScope, postTool } from "./helpers";
 import { ownerSql } from "./owner-db";
 
 // Step 10: the company playbook. An admin sets it with update_company_playbook;
@@ -104,9 +104,7 @@ describe("update_company_playbook", () => {
 
   it("an admin whose connection lacks the company:admin scope can't call it either", async () => {
     const token = await tokenFor(admin, { scopes: ["sales:read"] });
-    const body = await callTool(token, "update_company_playbook", { signoff_steps: ["No scope."] });
-    expect(body.result?.isError).toBe(true);
-    expect(textOf(body)).toContain('"company:admin"');
+    await expectMissingScope(await postTool(token, "update_company_playbook", { signoff_steps: ["No scope."] }), "company:admin");
   });
 
   for (const [label, args] of [

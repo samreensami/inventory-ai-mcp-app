@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { needsScope } from "../auth/tool-scopes";
 import { DatabaseUnavailableError, RecoverableError, forTenant } from "../db/tenant";
 import { createOrder } from "../sales/orders";
 import { recordOrderEvents } from "../events/outbox";
@@ -44,6 +45,7 @@ export function registerDraftTools(server: McpServer): void {
     "add_to_draft",
     {
       title: "Add to the draft order",
+      scopeChallenge: needsScope("sales:write"),
       description:
         "Add products to the user's draft order, and optionally set its customer or date, without saving an order yet. " +
         "Use it when the user is building an order over several messages. A product already in the draft has the new " +
@@ -114,6 +116,7 @@ export function registerDraftTools(server: McpServer): void {
     "clear_draft",
     {
       title: "Clear the draft order",
+      scopeChallenge: needsScope("sales:write"),
       description:
         "Throw away the user's draft order without saving it. Only call it when the user asks to discard or start over: " +
         "the draft can't be recovered.",
@@ -151,6 +154,7 @@ export function registerDraftTools(server: McpServer): void {
     "submit_draft",
     {
       title: "Submit the draft order",
+      scopeChallenge: needsScope("sales:write"),
       description:
         "Save the user's draft order as a real order (priced at current list prices, numbered SO-...) and clear the draft. " +
         "Only call it once the user has confirmed the draft's customer, products and quantities. Calling it again after " +

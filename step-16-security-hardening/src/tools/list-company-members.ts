@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import { needsScope } from "../auth/tool-scopes";
 import { hasScope, requireTenant } from "../tenant/context";
 import { listCompanyMembers } from "../auth/memberships";
 import { RETRY_READ, forbidden, missingScope, toolError } from "./errors";
@@ -25,6 +26,7 @@ export function registerListCompanyMembers(server: McpServer): void {
     "list_company_members",
     {
       title: "List company members (admins only)",
+      scopeChallenge: needsScope("company:admin"),
       description:
         "List the people in the signed-in user's company, with each person's role (admin or member) and when they joined. " +
         "Only company admins may use it; for anyone else it returns a 403 error, so don't retry it for members.",

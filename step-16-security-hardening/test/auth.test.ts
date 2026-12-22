@@ -1,6 +1,6 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { BASE_URL, MCP_URL, addMember, callTool, createUser, postTool, removeMember, tokenFor } from "./helpers";
+import { BASE_URL, MCP_URL, addMember, callTool, createUser, postTool, removeMember, tokenFor, expectMissingScope } from "./helpers";
 
 const getJson = async (path: string) => {
   const response = await exports.default.fetch(new Request(`${BASE_URL}${path}`));
@@ -61,9 +61,7 @@ describe("tokens: only ours, only for this server", () => {
   it("won't let a connection without company:admin list members, even for an admin", async () => {
     const user = await createUser();
     const token = await tokenFor(user, { scopes: ["sales:read"] });
-    const body = await callTool(token, "list_company_members");
-    expect(body.result?.isError).toBe(true);
-    expect(body.result?.content?.[0]?.text).toContain("company:admin");
+    await expectMissingScope(await postTool(token, "list_company_members"), "company:admin");
   });
 });
 

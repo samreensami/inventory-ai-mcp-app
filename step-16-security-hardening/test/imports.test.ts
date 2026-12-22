@@ -7,7 +7,7 @@ import { IMPORT_DLQ, IMPORT_QUEUE, type ImportMessage, MAX_ROWS } from "../src/i
 import { importMessages } from "../src/imports/queue";
 import { recordImport } from "../src/imports/store";
 import worker from "../src/index";
-import { type TestUser, addMember, callTool, createUser, postMcp, removeMember, tokenFor } from "./helpers";
+import { type TestUser, addMember, callTool, createUser, postMcp, removeMember, tokenFor, expectMissingScope, postTool } from "./helpers";
 import { type TestDb, ownerSql } from "./owner-db";
 import { seedFixture } from "./sales-fixture";
 
@@ -114,8 +114,7 @@ describe("bulk_import_orders", () => {
 
   it("needs the sales:write scope", async () => {
     const readOnly = await tokenFor(user, { scopes: ["sales:read"] });
-    const body = await callTool(readOnly, "bulk_import_orders", { csv: `${header}\n${good(1)}` });
-    expect(body.result?.content?.[0]?.text).toContain("sales:write");
+    await expectMissingScope(await postTool(readOnly, "bulk_import_orders", { csv: `${header}\n${good(1)}` }), "sales:write");
   });
 
   it("answers at once with an import ID, records the import and splits 120 rows into 3 batches", async () => {

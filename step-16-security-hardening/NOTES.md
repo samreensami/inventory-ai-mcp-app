@@ -15,6 +15,15 @@ Route: FDE Hackathon
 - **Env files:** copied by a script that printed no values. `.dev.vars` has a freshly generated `BETTER_AUTH_SECRET`; `.dev.vars.step-16` and `.dev.vars.tenant-northwind` are unchanged copies. All three are git-ignored.
 - **Compatibility date:** `2026-12-22`, today's date in UTC.
 
+### Tokens and permissions (instruction 3, 2026-12-23)
+
+- **`requireScopes` used, inside a small wrapper** (`needsScope` in `src/auth/tool-scopes.ts`). The SDK compares the token's scopes with the ones the tool names. The wrapper adds two things: the 403 also lists the scopes the connection already has (Claude's docs ask for this, so stepping up doesn't lose one), and a member who can't be helped by more scopes gets the role refusal instead of a pointless consent screen.
+- **The role check stays ours.** It is read from D1 on every request, because a scope limits the app and a role limits the person.
+- **Reports and event subscriptions need `sales:write`**, because they change something. I added no new scope for them, so the consent page stays short, and I reworded its `sales:write` line to say so.
+- **The first sign-in asks for `sales:read` only.** Writing or admin work asks for more when it is first needed.
+- **The access token stops at the gate:** handlers get the caller, never the token.
+- **A token with more than one audience is refused**, since another server on the list could replay it here.
+
 ### Still to do by hand
 
 - Set the production `BETTER_AUTH_SECRET` in my own terminal, then deploy.
@@ -23,4 +32,6 @@ Route: FDE Hackathon
 ### Tests
 
 - After the copy: `npm run typecheck` passes and all 599 tests pass (27 files), run in two halves.
+- After instruction 3: `npm run typecheck` passes and all 631 tests pass (28 files), in one run. `test/tool-scopes.test.ts` is new, and eight older tests now expect a real HTTP 403.
+- **A bug from step 15, found by a test that failed only sometimes:** `list_recent_events` sorted event numbers as text, so event 100 came before 99 and the next call repeated events already shown. Fixed here in `src/events/outbox.ts`, with a test that always hits the case. Step 15 still has it.
 - Running the halves at the same time failed: both alter the same Postgres role during setup, and the 5-second statement-timeout test in `router.test.ts` ran over its limit under load. Each passes when run without the other.

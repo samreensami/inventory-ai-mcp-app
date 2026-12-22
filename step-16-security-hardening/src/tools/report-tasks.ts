@@ -4,7 +4,7 @@ import { RecoverableError, forTenant } from "../db/tenant";
 import { cancelRun, findRun, type RunRow } from "../reports/store";
 import { sendConfirmation, terminateRun } from "../reports/runner";
 import { CONFIRM_KEY, TASKS_EXTENSION, toTask, withEngineCheck } from "../reports/task";
-import { type TenantContext, requireTenant } from "../tenant/context";
+import { type TenantContext, hasScope, requireTenant } from "../tenant/context";
 
 // Step 14: the Tasks extension's methods, for report runs started by
 // generate_sales_report. Every call is authenticated (the tenant comes from
@@ -16,6 +16,19 @@ import { type TenantContext, requireTenant } from "../tenant/context";
 /** The spec's error for an unknown task (-32602), used for every "not yours" too. */
 function notFound(): ProtocolError {
   return new ProtocolError(ProtocolErrorCode.InvalidParams, "Failed to retrieve task: Task not found");
+}
+
+/**
+ * Step 16: answering or cancelling a task changes a report, so it needs the
+ * same scope as starting one. Tasks aren't tools, so the SDK's per-tool check
+ * (src/auth/tool-scopes.ts) never sees them and this is a JSON-RPC error.
+ */
+function requireWriteScope(tenant: TenantContext): void {
+  if (hasScope(tenant, "sales:write")) return;
+  throw new ProtocolError(
+    ProtocolErrorCode.InvalidRequest,
+    'Forbidden (403): this connection was not granted the "sales:write" scope, so it can\'t change a report task.',
+  );
 }
 
 const taskIdParams = z.object({ taskId: z.string().max(100) });
@@ -49,6 +62,7 @@ export function registerReportTasks(server: McpServer): void {
   // ctx.mcpReq.inputResponses before the handler runs.
   low.setRequestHandler("tasks/update", { params: taskIdParams }, async ({ taskId }, ctx) => {
     const tenant = requireTenant(ctx);
+    requireWriteScope(tenant);
     const row = await ownRun(tenant, taskId);
     // Answers to questions that aren't outstanding are ignored (the spec's rule).
     if (toTask(row).status !== "input_required") return {};
@@ -64,6 +78,7 @@ export function registerReportTasks(server: McpServer): void {
 
   low.setRequestHandler("tasks/cancel", { params: taskIdParams }, async ({ taskId }, ctx) => {
     const tenant = requireTenant(ctx);
+    requireWriteScope(tenant);
     const row = await ownRun(tenant, taskId);
     const status = toTask(row).status;
     // A finished task stays as it is.

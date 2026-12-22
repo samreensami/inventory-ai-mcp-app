@@ -1,3 +1,4 @@
+import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import type { Auth } from "./create-auth";
 
 // The three small pages a person sees while connecting the server from Claude
@@ -19,6 +20,7 @@ const STYLE = `
   button { margin-top: 1rem; padding: .55rem 1rem; cursor: pointer; }
   .muted { color: #59636e; font-size: .9rem; } .error { color: #b42318; min-height: 1.5em; }
   ul { padding-left: 1.2rem; } code { font-size: .85rem; word-break: break-all; }
+  .host { font-size: 1.2rem; word-break: break-all; } .warn { border-left: 3px solid #b54708; padding-left: .7rem; }
 `;
 
 // The same filter Better Auth's browser client uses: keep only the parameters
@@ -134,12 +136,56 @@ To use another one, connect again.</p>
   );
 }
 
+/**
+ * The OAuth request this page was opened for, or null if it isn't one Better
+ * Auth signed in the last few minutes. Only signed parameters are kept, so a
+ * link with, say, a friendlier redirect_uri added to it can't change what the
+ * person reads before they click Allow.
+ */
+async function signedQuery(auth: Auth, request: Request): Promise<URLSearchParams | null> {
+  const all = new URL(request.url).searchParams;
+  const signed = new Set(all.getAll("ba_param"));
+  const query = new URLSearchParams();
+  for (const [k, v] of all) if (k === "sig" || k === "ba_param" || signed.has(k)) query.append(k, v);
+  const { secret } = await auth.$context;
+  return (await verifyOAuthQueryParams(query.toString(), secret)) ? query : null;
+}
+
+/** What the app calls itself. Anyone can register any name, so it is only ever shown as a claim. */
+async function clientName(auth: Auth, headers: Headers, clientId: string): Promise<string | undefined> {
+  try {
+    const client = await auth.api.getOAuthClientPublic({ headers, query: { client_id: clientId } });
+    return client.client_name?.slice(0, 80);
+  } catch {
+    return undefined; // Unknown or disabled: Better Auth refuses the Allow click too.
+  }
+}
+
+/** Where the access goes: the host of the redirect address, and whether it is an app on this computer. */
+function destination(redirectUri: string | null): { host: string; local: boolean } | null {
+  if (!redirectUri || !URL.canParse(redirectUri)) return null;
+  const url = new URL(redirectUri);
+  // A native app's own scheme (cursor://...) has no meaningful host: show the scheme.
+  if (url.protocol !== "https:" && url.protocol !== "http:") return { host: url.protocol, local: true };
+  return { host: url.host, local: ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) };
+}
+
 export async function consentPage(auth: Auth, request: Request): Promise<Response> {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session) return signInPage();
-  const url = new URL(request.url);
-  const clientId = url.searchParams.get("client_id") ?? "an unknown app";
-  const scopes = (url.searchParams.get("scope") ?? "").split(" ").filter(Boolean);
+  const query = await signedQuery(auth, request);
+  const clientId = query?.get("client_id");
+  const goesTo = destination(query?.get("redirect_uri") ?? null);
+  // Without a trustworthy destination there is nothing safe to click Allow on.
+  if (!query || !clientId || !goesTo) {
+    return page(
+      "This link can't be used",
+      `<h1>This link can't be used</h1><p>It has expired or was changed. Go back to Claude or ChatGPT and connect again.</p>`,
+      "",
+    );
+  }
+  const name = await clientName(auth, request.headers, clientId);
+  const scopes = (query.get("scope") ?? "").split(" ").filter(Boolean);
 
   // Show WHICH company the connection is for, so nobody grants access to the wrong one.
   const companies = await auth.api.listOrganizations({ headers: request.headers });
@@ -148,7 +194,7 @@ export async function consentPage(auth: Auth, request: Request): Promise<Respons
 
   const described: Record<string, string> = {
     "sales:read": "Read your company's sales data",
-    "sales:write": "Record new sales orders for your company",
+    "sales:write": "Record sales orders, start reports and set up event alerts for your company",
     "company:admin": "Manage your company's members and settings (admins only)",
     offline_access: "Stay connected without signing in again",
   };
@@ -157,8 +203,12 @@ export async function consentPage(auth: Auth, request: Request): Promise<Respons
   return page(
     "Allow access?",
     `<h1>Allow access?</h1>
-<p><code>${esc(clientId)}</code> wants to use Stockroom as <strong>${esc(session.user.email)}</strong>
+<p>An app wants to use Stockroom as <strong>${esc(session.user.email)}</strong>
 ${company ? `for <strong>${esc(company.name)}</strong>` : ""}.</p>
+<p>Access will be sent to:<br><strong class="host">${esc(goesTo.host)}</strong></p>
+${goesTo.local ? `<p class="warn">This is an app on your own computer. Allow it only if you started connecting it yourself just now.</p>` : ""}
+<p class="muted">The app calls itself “${esc(name ?? "no name given")}”. Stockroom hasn't checked that name, and anyone can choose any
+name, so go by the address above. Its ID is <code>${esc(clientId)}</code>.</p>
 <p>It is asking to:</p><ul>${list || "<li>Use the server</li>"}</ul>
 <button id="allow">Allow</button> <button id="deny">Deny</button>`,
     `

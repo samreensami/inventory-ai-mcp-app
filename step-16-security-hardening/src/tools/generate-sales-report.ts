@@ -1,15 +1,16 @@
 import { CLIENT_CAPABILITIES_META_KEY, type McpServer, type ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { needsScope } from "../auth/tool-scopes";
 import { forTenant } from "../db/tenant";
 import { startRun } from "../reports/runner";
 import { endRun, findRun, recordRun } from "../reports/store";
 import { POLL_INTERVAL_MS, TASKS_EXTENSION, needsConfirmation, periodDays, toTask } from "../reports/task";
 import { checkWriteLimit } from "../state/client";
-import { requireTenant } from "../tenant/context";
+import { hasScope, requireTenant } from "../tenant/context";
 import { envelopeFor } from "../tenant/names";
 import { TASK_STATUS } from "../widgets/resources";
 import { reportPeriod } from "./start-sales-report";
-import { toolError } from "./errors";
+import { missingScope, toolError } from "./errors";
 
 // Step 14: generate_sales_report, the task-based way to build a report.
 //
@@ -61,6 +62,7 @@ export function registerGenerateSalesReport(server: McpServer): void {
     "generate_sales_report",
     {
       title: "Generate a sales report",
+      scopeChallenge: needsScope("sales:write"),
       description:
         "Build a sales report for the signed-in user's company in the background: totals by month, the top products and the " +
         "top customers for a range of months (up to 36), or the last 12 months if no months are given. Clients with task " +
@@ -96,6 +98,7 @@ export function registerGenerateSalesReport(server: McpServer): void {
 
       const limited = await checkWriteLimit(tenant);
       if (limited) return limited;
+      if (!hasScope(tenant, "sales:write")) return missingScope("sales:write", "start a report");
 
       const runId = crypto.randomUUID();
       try {

@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import { BASE_URL, type TestUser, addMember, callTool, createUser, postTool, tokenFor } from "../helpers";
+import { BASE_URL, type TestUser, addMember, callTool, createUser, postTool, tokenFor, expectMissingScope } from "../helpers";
 import { ownerSql } from "../owner-db";
 
 // Instruction 5: company settings, members, invitations and switching. The
@@ -95,9 +95,8 @@ describe("company settings", () => {
   });
 
   it("an admin without the company:admin scope can't change settings", async () => {
-    const body = await callTool(await tokenFor(admin, { scopes: ["sales:read"] }), "update_company_settings", { currency: "EUR" });
-    expect(body.result?.isError).toBe(true);
-    expect(textOf(body)).toContain("company:admin");
+    const readOnly = await tokenFor(admin, { scopes: ["sales:read"] });
+    await expectMissingScope(await postTool(readOnly, "update_company_settings", { currency: "EUR" }), "company:admin");
   });
 
   it("refuses bad values, and a call that changes nothing", async () => {

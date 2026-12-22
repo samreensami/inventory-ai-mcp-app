@@ -2,7 +2,7 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler } from "agents/mcp/server";
 import { env } from "cloudflare:workers";
 import { getAuth } from "./auth/auth";
-import { MCP_PATH, REQUIRED_SCOPES, SCOPES } from "./auth/create-auth";
+import { MCP_PATH, REQUIRED_SCOPES } from "./auth/create-auth";
 import { claimsSchema } from "./auth/identity";
 import { findRole } from "./auth/memberships";
 import { acceptInvitationPage, consentPage, selectCompanyPage, signInPage } from "./auth/pages";
@@ -29,6 +29,23 @@ const mcpHandler = createMcpHandler(() => createServer(), { route: MCP_PATH, cor
 
 const RESOURCE = `${env.BETTER_AUTH_URL}${MCP_PATH}`;
 const RESOURCE_METADATA_URL = `${env.BETTER_AUTH_URL}/.well-known/oauth-protected-resource${MCP_PATH}`;
+
+/**
+ * 401 for a token whose signature is fine but whose claims are not: no
+ * company, no expiry, or more than one audience. Our server never issues one.
+ */
+function invalidToken(): Response {
+  return new Response(
+    JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: "This access token can't be used here. Reconnect to sign in again." }, id: null }),
+    {
+      status: 401,
+      headers: {
+        "content-type": "application/json",
+        "www-authenticate": `Bearer error="invalid_token", error_description="unusable claims", resource_metadata="${RESOURCE_METADATA_URL}"`,
+      },
+    },
+  );
+}
 
 /**
  * 401 for a token that is valid but no longer good for anything: the user has
@@ -64,11 +81,6 @@ function unavailable(message: string): Response {
   });
 }
 
-function bearerToken(request: Request): string {
-  const header = request.headers.get("authorization") ?? "";
-  return header.replace(/^(Bearer|DPoP)\s+/i, "");
-}
-
 /**
  * /mcp behind sign-in. No token, a bad token, or a token for another server
  * gets a 401 whose WWW-Authenticate header points at our protected-resource
@@ -80,7 +92,7 @@ const protectMcp = () => requireMcpAuth(
     const claims = claimsSchema.safeParse(rawClaims);
     // A token without a company is never issued (consentReferenceId fails
     // closed), so this only catches a malformed token.
-    if (!claims.success) return noLongerMember();
+    if (!claims.success) return invalidToken();
 
     // The tenant context, resolved ONCE for this request (TENANCY.md section 4).
     // The company comes ONLY from the verified token. Membership and role come
@@ -114,12 +126,16 @@ const protectMcp = () => requireMcpAuth(
       requestId,
       scopes: claims.data.scope.split(" ").filter(Boolean),
     };
-    const authInfo = toAuthInfo(bearerToken(request), claims.data.azp, RESOURCE, claims.data.exp, tenant);
+    const authInfo = toAuthInfo(claims.data.azp, RESOURCE, claims.data.exp, tenant);
     // The SDK's standard way to hand a verified caller to handlers: they read
     // it from ctx.http.authInfo, only through requireTenant() (src/tenant/context.ts).
     return mcpHandler.fetch(request, { authInfo });
   },
-  { resource: RESOURCE, requiredScopes: REQUIRED_SCOPES, challengeScopes: SCOPES },
+  // Step 16: the first 401 asks for sales:read only (challengeScopes defaults
+  // to requiredScopes). A tool that needs more answers 403 and names the extra
+  // scope (src/auth/tool-scopes.ts), so nobody is asked for admin rights just
+  // to read a report.
+  { resource: RESOURCE, requiredScopes: REQUIRED_SCOPES },
 );
 // Built on the first /mcp request, after Better Auth is (see src/auth/auth.ts).
 let protectedMcp: ReturnType<typeof protectMcp> | undefined;

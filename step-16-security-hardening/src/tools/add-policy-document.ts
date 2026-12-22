@@ -2,6 +2,7 @@ import { checkWriteLimit } from "../state/client";
 import { env } from "cloudflare:workers";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { needsScope } from "../auth/tool-scopes";
 import { forTenant } from "../db/tenant";
 import { embedderFor } from "../search/embed";
 import { MAX_DOCUMENT_LENGTH, MAX_RULES, splitPolicy } from "../search/split";
@@ -43,6 +44,7 @@ export function registerAddPolicyDocument(server: McpServer): void {
     "add_policy_document",
     {
       title: "Add or replace a sales policy (admins only)",
+      scopeChallenge: needsScope("company:admin"),
       description:
         "Add a sales policy document to the signed-in user's company, or replace the one with the same document_id, so " +
         "search_sales_policy can find and cite its rules. The text is a title line and numbered rules; each rule becomes " +

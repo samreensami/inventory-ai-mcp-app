@@ -62,7 +62,7 @@ function refusedForKey(body: { result?: { isError?: boolean; content?: { text: s
 describe("the tenant context reaches every handler", () => {
   it("requireTenant reads the context that index.ts attached", () => {
     const tenant = { orgId: "org1", userId: "u1", role: "member" as const, tier: "shared" as const, databaseBinding: "HYPERDRIVE", requestId: crypto.randomUUID(), scopes: ["sales:read"] };
-    const authInfo = toAuthInfo("token", "client", "http://localhost:8787/mcp", undefined, tenant);
+    const authInfo = toAuthInfo("client", "http://localhost:8787/mcp", undefined, tenant);
     expect(requireTenant({ http: { authInfo } })).toEqual(tenant);
     expect(hasScope(tenant, "sales:read")).toBe(true);
     expect(hasScope(tenant, "sales:write")).toBe(false);
@@ -70,7 +70,7 @@ describe("the tenant context reaches every handler", () => {
 
   it("requireTenant fails closed with no context, or a malformed one", () => {
     expect(() => requireTenant({})).toThrow(MissingTenantError);
-    const bad = toAuthInfo("t", "c", "http://localhost:8787/mcp", undefined, {
+    const bad = toAuthInfo("c", "http://localhost:8787/mcp", undefined, {
       orgId: "org1", userId: "u1", role: "member", tier: "shared", databaseBinding: "HYPERDRIVE", requestId: crypto.randomUUID(), scopes: [],
     });
     // A tier the server doesn't know, or a company that is empty, is refused.

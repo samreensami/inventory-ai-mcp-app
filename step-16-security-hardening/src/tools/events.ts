@@ -1,12 +1,13 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { needsScope } from "../auth/tool-scopes";
 import { forTenant } from "../db/tenant";
 import { listRecentEvents } from "../events/outbox";
 import { EVENT_NAMES, suggestedNextStep } from "../events/types";
 import { checkWebhookUrl, newWebhookSecret } from "../events/webhook";
 import { checkWriteLimit, ownerOf, userStateFor } from "../state/client";
-import { requireTenant } from "../tenant/context";
-import { readFailure, toolError } from "./errors";
+import { hasScope, requireTenant } from "../tenant/context";
+import { missingScope, readFailure, toolError } from "./errors";
 
 // Step 15: events through tools, so they work in every client.
 //
@@ -37,6 +38,7 @@ export function registerEventTools(server: McpServer): void {
     "subscribe_to_events",
     {
       title: "Subscribe to events",
+      scopeChallenge: needsScope("sales:write"),
       description:
         "Subscribe the user to this company's events: order.created (an order was saved: order ID, total, customer name) " +
         "and sales.threshold_reached (a month's sales reached the company's monthly_sales_target setting: month, total, threshold). " +
@@ -61,6 +63,7 @@ export function registerEventTools(server: McpServer): void {
       const tenant = requireTenant(ctx);
       const limited = await checkWriteLimit(tenant);
       if (limited) return limited;
+      if (!hasScope(tenant, "sales:write")) return missingScope("sales:write", "change event subscriptions");
       let url: string | null = null;
       if (webhook_url) {
         const check = await checkWebhookUrl(webhook_url);
@@ -89,6 +92,7 @@ export function registerEventTools(server: McpServer): void {
     "unsubscribe_from_events",
     {
       title: "Unsubscribe from events",
+      scopeChallenge: needsScope("sales:write"),
       description:
         "Stop the user's subscription to some or all of this company's events (and their webhooks). Leave events out to stop all of them.",
       inputSchema: z.strictObject({
@@ -102,6 +106,7 @@ export function registerEventTools(server: McpServer): void {
       const tenant = requireTenant(ctx);
       const limited = await checkWriteLimit(tenant);
       if (limited) return limited;
+      if (!hasScope(tenant, "sales:write")) return missingScope("sales:write", "change event subscriptions");
       const owner = ownerOf(tenant);
       const subscriptions = await userStateFor(owner).unsubscribeEvents(owner, events ? [...new Set(events)] : null);
       return {

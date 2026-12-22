@@ -140,6 +140,25 @@ describe("list_recent_events (the fallback)", () => {
     const next = await callTool(betaToken, "list_recent_events", { after: out.cursor });
     expect((next.result?.structuredContent as { events: unknown[] }).events).toEqual([]);
   });
+
+  it("keeps events in number order, not text order, when the numbers gain a digit (99, then 100)", async () => {
+    const owner = await createUser("Events digit boundary");
+    const numbers = ["9999999998", "9999999999", "10000000000", "10000000001"];
+    for (const n of numbers) {
+      await ownerSql(
+        `INSERT INTO event_outbox (seq, org_id, event_id, name, dedup_key, payload, actor_user_id, request_id)
+         OVERRIDING SYSTEM VALUE VALUES ($1::text::bigint, $2, gen_random_uuid(), 'order.created', $1::text, jsonb_build_object('order_id', $1::text, 'total', 1, 'customer', 'X'), $3, gen_random_uuid())`,
+        [n, owner.orgId, owner.userId],
+      );
+    }
+    const token = await tokenFor(owner);
+    const page = async (args: Record<string, unknown>) =>
+      (await callTool(token, "list_recent_events", args)).result?.structuredContent as { events: { data: { order_id: string } }[]; cursor: string };
+    const first = await page({});
+    expect(first.events.map((e) => e.data.order_id)).toEqual(numbers);
+    expect(first.cursor).toBe("10000000001");
+    expect((await page({ after: first.cursor })).events).toEqual([]);
+  });
 });
 
 describe("delivery", () => {

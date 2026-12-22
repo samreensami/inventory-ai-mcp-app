@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { needsScope } from "../auth/tool-scopes";
 import { forTenant } from "../db/tenant";
 import { parseImportCsv } from "../imports/csv";
 import { CSV_COLUMNS, MAX_CSV_CHARS, MAX_ROWS } from "../imports/message";
@@ -40,6 +41,7 @@ export function registerBulkImportOrders(server: McpServer): void {
     "bulk_import_orders",
     {
       title: "Import orders from CSV",
+      scopeChallenge: needsScope("sales:write"),
       description:
         "Import many sales orders at once from CSV text the user provides, in the background, into the user's company. " +
         "Each CSV row becomes one order with one product line, priced at the product's current list price, for an existing " +

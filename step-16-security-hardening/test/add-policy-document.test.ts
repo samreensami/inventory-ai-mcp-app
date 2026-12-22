@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { MAX_RULES } from "../src/search/split";
-import { type TestUser, addMember, callTool, createUser, postMcp, tokenFor } from "./helpers";
+import { type TestUser, addMember, callTool, createUser, postMcp, tokenFor, expectMissingScope, postTool } from "./helpers";
 import { ownerSql } from "./owner-db";
 
 // Step 8, instruction 6: the admin-only add_policy_document tool. It splits a
@@ -83,7 +83,7 @@ describe("add_policy_document", () => {
 
   it("refuses an admin whose connection lacks the company:admin scope", async () => {
     const token = await tokenFor(admin, { scopes: SCOPES_WITHOUT_ADMIN });
-    expect(errorText(await add(token, "returns", "# Returns\n1. A rule."))).toContain('"company:admin" scope');
+    await expectMissingScope(await postTool(token, "add_policy_document", { document_id: "returns", text: "# Returns\n1. A rule." }), "company:admin");
   });
 
   it("refuses documents that are too large, with a clear reason", async () => {

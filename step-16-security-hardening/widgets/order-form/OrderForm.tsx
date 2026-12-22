@@ -209,7 +209,7 @@ function Form({ app, choices, locale }: { app: App; choices: Choices; locale?: s
 
   return (
     <form className="form" onSubmit={(e) => void placeOrder(e)} aria-label="New order">
-      {!choices.canCreate && <Note message="This connection can't create orders (it wasn't given the sales:write permission). Reconnect and allow it to place orders here." />}
+      {!choices.canCreate && <Note message="This connection can't create orders yet, because it hasn't been given that permission. Ask in the chat to place the order, and allow it when the app asks." />}
 
       <div className="form-row">
         <label htmlFor={`${id}-customer`}>Customer</label>

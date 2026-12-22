@@ -2,6 +2,7 @@ import { checkWriteLimit } from "../state/client";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import { needsScope } from "../auth/tool-scopes";
 import { MemberError, inviteMember } from "../company/members";
 import { hasScope, requireTenant } from "../tenant/context";
 import { RETRY_READ, forbidden, missingScope, toolError } from "./errors";
@@ -26,6 +27,7 @@ export function registerInviteMember(server: McpServer): void {
     "invite_member",
     {
       title: "Invite a member (admins only)",
+      scopeChallenge: needsScope("company:admin"),
       description:
         "Invite someone to the signed-in user's company, as a member or an admin, and get a link for them. The server sends " +
         "NO email: give the link to the admin to pass on. The invited person opens it, signs in with exactly that email " +

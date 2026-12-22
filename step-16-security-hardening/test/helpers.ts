@@ -133,3 +133,12 @@ export async function callTool(token: string, name: string, args: Record<string,
   expect(response.status).toBe(200);
   return (await response.json()) as ToolBody;
 }
+
+/** Step 16: a missing scope is a real HTTP 403 whose header names the scope, and the tool never ran. */
+export async function expectMissingScope(response: Response, scope: string): Promise<void> {
+  expect(response.status).toBe(403);
+  const challenge = response.headers.get("www-authenticate") ?? "";
+  expect(challenge).toContain('error="insufficient_scope"');
+  expect(/ scope="([^"]*)"/.exec(challenge)?.[1]?.split(" ")).toContain(scope);
+  expect(challenge).toContain(`resource_metadata="${BASE_URL}/.well-known/oauth-protected-resource/mcp"`);
+}

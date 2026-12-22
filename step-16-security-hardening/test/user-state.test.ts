@@ -3,7 +3,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { DRAFT_TTL_MS, WRITE_LIMIT, WRITE_WINDOW_MS, type UserState } from "../src/state/user-state";
 import { tenantObjectName } from "../src/tenant/names";
-import { type TestUser, addMember, callTool, createUser, tokenFor } from "./helpers";
+import { type TestUser, addMember, callTool, createUser, tokenFor, expectMissingScope, postTool } from "./helpers";
 import { ownerSql } from "./owner-db";
 import { seedFixture } from "./sales-fixture";
 
@@ -125,7 +125,7 @@ describe("draft order tools", () => {
 
   it("needs the sales:write scope to change a draft", async () => {
     const readOnly = await tokenFor(user, { scopes: ["sales:read"] });
-    expect(text(await callTool(readOnly, "add_to_draft", { items: [{ product: "Tea 1kg", quantity: 1 }] }))).toContain('"sales:write"');
+    await expectMissingScope(await postTool(readOnly, "add_to_draft", { items: [{ product: "Tea 1kg", quantity: 1 }] }), "sales:write");
   });
 });
 

@@ -115,7 +115,7 @@ export function registerPrepareOrder(server: McpServer): void {
       const text = [
         "Opened an order form for the user to check and complete. Nothing has been saved: the order is placed only when " +
           "the user clicks Place order, or when you call create_order after the user confirms every detail.",
-        canCreate ? "" : "This connection can't create orders (no sales:write permission), so the form can only be viewed.",
+        canCreate ? "" : "This connection can't create orders yet (no sales:write permission), so the form can only be viewed. Once the user has confirmed every detail, call create_order: the app then asks them for that permission.",
         "Draft so far:",
         ...draftLines,
         `Customers${more(choices.truncated.customers)}: ${choices.customers.map((c) => `${c.name} <${c.email}>`).join("; ")}`,

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { forTenant } from "../src/db/tenant";
 import { createOrder } from "../src/sales/orders";
-import { type TestUser, callTool, createUser, postMcp, tokenFor } from "./helpers";
+import { type TestUser, callTool, createUser, postMcp, tokenFor, expectMissingScope, postTool } from "./helpers";
 import { ownerSql } from "./owner-db";
 import { seedFixture } from "./sales-fixture";
 
@@ -188,8 +188,6 @@ describe("create_order", () => {
 
   it("needs the sales:write scope", async () => {
     const readOnly = await tokenFor(writer, { scopes: ["sales:read"] });
-    const body = await callTool(readOnly, "create_order", { customer: "Beta Stores", items: [{ product: "Tea 1kg", quantity: 1 }] });
-    expect(body.result?.isError).toBe(true);
-    expect(body.result?.content?.[0]?.text).toContain('"sales:write"');
+    await expectMissingScope(await postTool(readOnly, "create_order", { customer: "Beta Stores", items: [{ product: "Tea 1kg", quantity: 1 }] }), "sales:write");
   });
 });

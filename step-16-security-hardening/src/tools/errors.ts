@@ -35,7 +35,7 @@ export function readFailure(error: unknown, action: string): ToolError {
 export function missingScope(scope: string, action: string): ToolError {
   return toolError(
     `Forbidden (403): this connection was not granted the "${scope}" scope, so it can't ${action}. ` +
-      "Reconnect the server and allow that permission on the consent screen.",
+      "The user has to allow that permission when the app asks for it.",
   );
 }
 

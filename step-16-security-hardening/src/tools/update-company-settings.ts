@@ -1,6 +1,7 @@
 import { checkWriteLimit } from "../state/client";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { needsScope } from "../auth/tool-scopes";
 import { settingsSchema, updateSettings } from "../company/settings";
 import { hasScope, requireTenant } from "../tenant/context";
 import { RETRY_READ, forbidden, missingScope, toolError } from "./errors";
@@ -48,6 +49,7 @@ export function registerUpdateCompanySettings(server: McpServer): void {
     "update_company_settings",
     {
       title: "Update company settings (admins only)",
+      scopeChallenge: needsScope("company:admin"),
       description:
         "Change one or more of the signed-in user's company settings: currency, fiscal_year_start_month, sales_threshold (large orders) and monthly_sales_target. " +
         "Settings you leave out stay as they are. Only company admins may use it; for anyone else it returns a 403 error, " +

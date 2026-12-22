@@ -1,6 +1,7 @@
 import { checkWriteLimit } from "../state/client";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { needsScope } from "../auth/tool-scopes";
 import { hasScope, requireTenant } from "../tenant/context";
 import { DatabaseUnavailableError, RecoverableError, forTenant } from "../db/tenant";
 import { createOrder } from "../sales/orders";
@@ -68,6 +69,7 @@ export function registerCreateOrder(server: McpServer): void {
     "create_order",
     {
       title: "Create an order",
+      scopeChallenge: needsScope("sales:write"),
       description:
         "Record a new sales order for one of the user's company's existing customers, with one or more existing products " +
         "and quantities. Each line is priced at the product's current list price, and the server gives the order its " +

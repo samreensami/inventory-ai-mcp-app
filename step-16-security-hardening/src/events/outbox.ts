@@ -63,7 +63,7 @@ const LIST_EVENTS_SQL = `
     ORDER BY CASE WHEN $3::bigint IS NULL THEN -seq ELSE seq END
     LIMIT $4
   ) recent
-  ORDER BY seq`;
+  ORDER BY recent.seq`; // "recent.": plain seq would mean the text copy above, where "100" sorts before "99"
 
 /** Every query this file runs, for the query check in test/query-check.test.ts. */
 export const EVENT_QUERIES = {

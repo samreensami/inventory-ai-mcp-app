@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { MAX_STRUCTURED_CHARS, structuredSize } from "../src/widgets/payload";
 import { MAX_CHOICES } from "../src/sales/order-form";
 import { ORDERS_TABLE, ORDER_FORM, TASK_STATUS, SALES_CHART, WIDGETS } from "../src/widgets/resources";
-import { type TestUser, callTool, createUser, postMcp, tokenFor } from "./helpers";
+import { type TestUser, callTool, createUser, expectMissingScope, postMcp, postTool, tokenFor } from "./helpers";
 import { seedFixture } from "./sales-fixture";
 
 // Step 9: the MCP Apps widgets. These check what a host sees: the tool's link
@@ -216,9 +216,7 @@ describe("OrderForm: prepare_order, then create_order from the widget", () => {
     expect(body.result?.structuredContent?.can_create).toBe(false);
     expect(body.result?.content?.[0]?.text).toContain("can't create orders");
     // And the widget's create_order call is refused by the server too, not only by the form.
-    const refused = await callTool(readOnly, "create_order", { customer: "alpha@example.com", items: [{ product: "Tea 1kg", quantity: 1 }] });
-    expect(refused.result?.isError).toBe(true);
-    expect(refused.result?.content?.[0]?.text).toContain("sales:write");
+    await expectMissingScope(await postTool(readOnly, "create_order", { customer: "alpha@example.com", items: [{ product: "Tea 1kg", quantity: 1 }] }), "sales:write");
   });
 
   it("Place order (create_order through the host) records one order, priced by the server", async () => {

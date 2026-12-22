@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { needsScope } from "../auth/tool-scopes";
 import { forTenant } from "../db/tenant";
 import { sendApproval } from "../reports/runner";
 import { findRun } from "../reports/store";
@@ -26,6 +27,7 @@ export function registerApproveReport(server: McpServer): void {
     "approve_report",
     {
       title: "Approve a sales report (admins only)",
+      scopeChallenge: needsScope("company:admin"),
       description:
         "Approve a sales report of the signed-in user's company that is waiting for approval, so it is published. Only " +
         "company admins may use it; for anyone else it returns a 403 error, so don't retry it for members. Confirm with the " +

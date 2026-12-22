@@ -53,16 +53,20 @@ export function hasScope(tenant: Pick<TenantContext, "scopes">, scope: string): 
   return tenant.scopes.includes(scope);
 }
 
-/** Packs the verified token and the tenant context into the MCP SDK's standard authInfo. */
+/**
+ * Packs the caller into the MCP SDK's standard authInfo. The raw access token
+ * is left out on purpose (step 16): nothing here needs it once it is verified,
+ * and a handler that never sees it can't log it, return it or pass it on to
+ * another service. The SDK's type wants a string, so it gets an empty one.
+ */
 export function toAuthInfo(
-  token: string,
   clientId: string,
   resource: string,
   expiresAt: number | undefined,
   tenant: TenantContext,
 ): AuthInfo {
   return {
-    token,
+    token: "",
     clientId,
     scopes: tenant.scopes,
     ...(expiresAt !== undefined && { expiresAt }),

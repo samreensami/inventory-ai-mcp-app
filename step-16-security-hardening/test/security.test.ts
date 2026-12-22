@@ -79,7 +79,7 @@ describe("token validation", () => {
   it("refuses claims with no exp, which would otherwise never expire", () => {
     // Better Auth's signJWT always adds an exp, so we test the claims check
     // that index.ts applies after verification directly.
-    const claims = { sub: "u1", azp: "https://client.example/c.json", org_id: "o1", scope: "sales:read" };
+    const claims = { sub: "u1", azp: "https://client.example/c.json", aud: MCP_URL, org_id: "o1", scope: "sales:read" };
     expect(claimsSchema.safeParse(claims).success).toBe(false);
     expect(claimsSchema.safeParse({ ...claims, exp: Math.floor(Date.now() / 1000) + 60 }).success).toBe(true);
   });

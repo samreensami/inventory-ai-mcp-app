@@ -1,12 +1,13 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { needsScope } from "../auth/tool-scopes";
 import { forTenant } from "../db/tenant";
 import { endRun, recordRun } from "../reports/store";
 import { startRun } from "../reports/runner";
 import { checkWriteLimit } from "../state/client";
-import { requireTenant } from "../tenant/context";
+import { hasScope, requireTenant } from "../tenant/context";
 import { envelopeFor } from "../tenant/names";
-import { toolError } from "./errors";
+import { missingScope, toolError } from "./errors";
 
 // Step 13: starts a generate_sales_report Workflow run and answers at once
 // with its run ID. The Workflow does the work (src/reports/workflow.ts);
@@ -43,6 +44,7 @@ export function registerStartSalesReport(server: McpServer): void {
     "start_sales_report",
     {
       title: "Start a sales report",
+      scopeChallenge: needsScope("sales:write"),
       description:
         "Start building a sales report for the signed-in user's company, in the background: totals by month, the top " +
         "products and the top customers for a calendar year, or for the last 12 months if no year is given. It answers at " +
@@ -64,6 +66,7 @@ export function registerStartSalesReport(server: McpServer): void {
       const tenant = requireTenant(ctx);
       const limited = await checkWriteLimit(tenant);
       if (limited) return limited;
+      if (!hasScope(tenant, "sales:write")) return missingScope("sales:write", "start a report");
 
       const { from, to } = reportPeriod(year);
       const runId = crypto.randomUUID();

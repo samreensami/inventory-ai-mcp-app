@@ -1,6 +1,7 @@
 import { checkWriteLimit, ownerOf, userStateFor } from "../state/client";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { needsScope } from "../auth/tool-scopes";
 import { MemberError, removeMember } from "../company/members";
 import { hasScope, requireTenant } from "../tenant/context";
 import { forbidden, missingScope, toolError } from "./errors";
@@ -18,6 +19,7 @@ export function registerRemoveMember(server: McpServer): void {
     "remove_member",
     {
       title: "Remove a member (admins only)",
+      scopeChallenge: needsScope("company:admin"),
       description:
         "Remove a person from the signed-in user's company. They lose access on their very next request, in every app " +
         "they connected. Their account and their other companies are not touched. You can't remove yourself. Only " +

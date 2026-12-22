@@ -1,6 +1,7 @@
 import { checkWriteLimit } from "../state/client";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { needsScope } from "../auth/tool-scopes";
 import { LIMITS, playbookSchema, productTermSchema, salesTargetSchema, signoffStepSchema, updatePlaybook } from "../company/playbook";
 import { hasScope, requireTenant } from "../tenant/context";
 import { RETRY_READ, forbidden, missingScope, toolError } from "./errors";
@@ -40,6 +41,7 @@ export function registerUpdateCompanyPlaybook(server: McpServer): void {
     "update_company_playbook",
     {
       title: "Update the company playbook (admins only)",
+      scopeChallenge: needsScope("company:admin"),
       description:
         "Set the signed-in user's company's playbook: its sales targets, its terms for particular products, and the sign-off " +
         "steps an order goes through. Each list you give replaces the current one; lists you leave out stay as they are. " +
