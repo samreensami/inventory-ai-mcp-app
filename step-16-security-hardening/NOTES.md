@@ -43,8 +43,20 @@ Route: FDE Hackathon
 - **Disconnecting an app doesn't stop its webhook.** The webhook belongs to the person, so they unsubscribe or leave the company to end it.
 - **A bug found on the way:** `list_orders` failed with "the database did not respond" when filtering by an Urdu name with more than one page, because the page cursor couldn't hold those letters. Fixed here; steps 6 to 15 still have it.
 
+### Secrets, limits and audit log (instruction 6, 2026-12-23)
+
+- **Every tool call leaves an audit record** (`src/audit/`): who, which app, which tool, when and how it ended. Never the arguments, names, emails or secrets. The Worker can add records but can't read, change or delete them.
+- **A call still works if its audit record can't be saved.** The record is then only in Workers Logs. I chose this so a problem with the log doesn't stop sales work.
+- **Three limits per person per minute:** 120 requests, 30 AI searches and 20 changes.
+- **The webhook secret is no longer shown in the chat.** The person copies it from `/webhook-secrets` after signing in.
+- **Only three organization endpoints stay open**, the ones my sign-in pages use. A stolen admin session could use the others to skip every check in the tools.
+- **Several calls in one request are refused**, because they would count as one. The MCP spec dropped that form in 2025.
+- **How to rotate each secret** is in `SECURITY.md` section 11. The test showed that old tokens last up to 5 minutes after the signing keys are deleted, unless I redeploy.
+- **Found by a test:** a caller who hung up without reading the answer was not recorded at first. Fixed.
+
 ### Still to do by hand
 
+- **Before the deploy,** add the audit table to both production databases: `npm run db:migrate:all`. It runs migration `0015`, which only adds a table, so the live earlier steps aren't affected.
 - Set the production `BETTER_AUTH_SECRET` and `CONFIRMATION_KEY` (two different random values) in my own terminal, then deploy.
 - Sign up again (the new D1 has no users), create the companies, and register them in the shared `tenants` table with sample orders.
 
@@ -54,5 +66,6 @@ Route: FDE Hackathon
 - After instruction 3: `npm run typecheck` passes and all 631 tests pass (28 files), in one run. `test/tool-scopes.test.ts` is new, and eight older tests now expect a real HTTP 403.
 - After instruction 4: `npm run typecheck` passes and all 662 tests pass (29 files), in one run. `test/confirm.test.ts` is new. An earlier full run failed on time limits in `imports` and `cross-tenant`; both passed alone and in the next full run.
 - After instruction 5: `npm run typecheck` passes and all 689 tests pass (30 files), in one run. `test/untrusted.test.ts` is new. The three removal tests in `test/events.test.ts` were run with the fixes switched off, and failed, so they really catch the problem.
+- After instruction 6: `npm run typecheck` passes and all 716 tests pass (31 files), in one run. `test/hardening.test.ts` is new. An earlier run had four tests stopped by the 5-second time limit because the computer was busy, so `vitest.config.ts` now allows 20 seconds. No check was loosened.
 - **A bug from step 15, found by a test that failed only sometimes:** `list_recent_events` sorted event numbers as text, so event 100 came before 99 and the next call repeated events already shown. Fixed here in `src/events/outbox.ts`, with a test that always hits the case. Step 15 still has it.
 - Running the halves at the same time failed: both alter the same Postgres role during setup, and the 5-second statement-timeout test in `router.test.ts` ran over its limit under load. Each passes when run without the other.

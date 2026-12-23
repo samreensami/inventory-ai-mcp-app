@@ -6,7 +6,7 @@ import { DurableObject } from "cloudflare:workers";
 // strongly consistent for that one person:
 //   * a draft order, built over several messages, until submit_draft saves it
 //     in Neon (the source of truth for orders);
-//   * a rate-limit window: at most 20 write-tool calls a minute;
+//   * rate-limit windows: write calls, AI calls and requests a minute;
 //   * step 15: which events the person subscribed to (and their webhook, if
 //     any), the event IDs already delivered to them (so a queue delivering a
 //     message twice delivers the event once), and the last threshold event
@@ -15,9 +15,16 @@ import { DurableObject } from "cloudflare:workers";
 // never both read "19 calls so far" and both pass, the race a KV counter has.
 // The /mcp handler stays stateless; only this object keeps state.
 
-/** At most this many write-tool calls per user in any rolling minute. */
-export const WRITE_LIMIT = 20;
-export const WRITE_WINDOW_MS = 60_000;
+/**
+ * The most a person may do in any rolling minute, in one company:
+ *   write    calls to tools that change something (step 11)
+ *   ai       searches by meaning, which each pay for a Workers AI call (step 16)
+ *   request  every request to /mcp, whatever it asks for (step 16)
+ * One person asking questions in a chat stays far below all three.
+ */
+export const LIMITS = { write: 20, ai: 30, request: 120 } as const;
+export type LimitKind = keyof typeof LIMITS;
+export const LIMIT_WINDOW_MS = 60_000;
 /** A draft nobody has touched for this long is cleared by the alarm. */
 export const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 /** How long one submit_draft call holds the draft while it saves the order. */
@@ -55,6 +62,13 @@ export interface EventSubscription {
   subscribed_at: string;
 }
 
+/** Step 16: one webhook and the secret its messages are signed with. */
+export interface WebhookSecret extends Record<string, string> {
+  name: string;
+  webhook_url: string;
+  webhook_secret: string;
+}
+
 /** Step 15: what acceptEvent decided for this user. */
 export type EventAcceptance =
   | { status: "deliver"; webhookUrl: string | null; webhookSecret: string | null }
@@ -67,7 +81,7 @@ export const SEEN_EVENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long a used confirmation is remembered. They expire after 5 minutes. */
 export const USED_CONFIRMATION_TTL_MS = 60 * 60 * 1000;
 
-export type WriteSlot = { allowed: true } | { allowed: false; retryAfterSeconds: number };
+export type Slot = { allowed: true } | { allowed: false; retryAfterSeconds: number };
 
 export type DraftChange = { ok: true; draft: Draft } | { ok: false; reason: string };
 
@@ -108,7 +122,7 @@ export class UserState extends DurableObject<Env> {
           items TEXT NOT NULL, updated_at INTEGER NOT NULL, submitting_until INTEGER, uncertain INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS last_submission (
           id INTEGER PRIMARY KEY CHECK (id = 1), draft_id TEXT NOT NULL, order_json TEXT NOT NULL, submitted_at INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS write_calls (at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS limited_calls (kind TEXT NOT NULL, at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS event_subscriptions (
           name TEXT PRIMARY KEY, webhook_url TEXT, webhook_secret TEXT, subscribed_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS seen_events (event_id TEXT PRIMARY KEY, at INTEGER NOT NULL);
@@ -136,18 +150,20 @@ export class UserState extends DurableObject<Env> {
   }
 
   // -------------------------------------------------------------------------
-  // Rate limit (instruction 5): a rolling one-minute window of call times.
+  // Rate limits (steps 11 and 16): a rolling one-minute window of call times.
 
-  async takeWriteSlot(owner: Owner, now: number = Date.now()): Promise<WriteSlot> {
+  async takeSlot(owner: Owner, kind: LimitKind, now: number = Date.now()): Promise<Slot> {
     this.checkOwner(owner);
-    this.sql.exec("DELETE FROM write_calls WHERE at <= ?", now - WRITE_WINDOW_MS);
-    const calls = this.sql.exec<{ at: number }>("SELECT at FROM write_calls ORDER BY at").toArray();
-    if (calls.length >= WRITE_LIMIT) {
+    this.sql.exec("DELETE FROM limited_calls WHERE at <= ?", now - LIMIT_WINDOW_MS);
+    const { calls, oldest } = this.sql
+      .exec<{ calls: number; oldest: number | null }>("SELECT count(*) AS calls, min(at) AS oldest FROM limited_calls WHERE kind = ?", kind)
+      .one();
+    if (calls >= LIMITS[kind]) {
       // A slot frees up when the oldest call in the window turns a minute old.
-      const freeAt = calls[0]!.at + WRITE_WINDOW_MS;
+      const freeAt = (oldest ?? now) + LIMIT_WINDOW_MS;
       return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((freeAt - now) / 1000)) };
     }
-    this.sql.exec("INSERT INTO write_calls (at) VALUES (?)", now);
+    this.sql.exec("INSERT INTO limited_calls (kind, at) VALUES (?, ?)", kind, now);
     return { allowed: true };
   }
 
@@ -333,7 +349,23 @@ export class UserState extends DurableObject<Env> {
     return this.readSubscriptions();
   }
 
-  /** Never includes the signing secret: it is shown once, when it is made. */
+  /**
+   * Step 16: the signing secrets, for the person's own /webhook-secrets page
+   * and nothing else. No tool calls this, so a secret never enters a chat.
+   * Subscriptions older than the person's membership are left out: they are dead.
+   */
+  async webhookSecrets(owner: Owner, memberSince: number): Promise<WebhookSecret[]> {
+    this.checkOwner(owner);
+    return this.sql
+      .exec<{ name: string; webhook_url: string; webhook_secret: string }>(
+        `SELECT name, webhook_url, webhook_secret FROM event_subscriptions
+         WHERE webhook_url IS NOT NULL AND webhook_secret IS NOT NULL AND subscribed_at >= ? ORDER BY name`,
+        memberSince,
+      )
+      .toArray();
+  }
+
+  /** Never includes the signing secret (see webhookSecrets). */
   private readSubscriptions(): EventSubscription[] {
     return this.sql
       .exec<{ name: string; webhook_url: string | null; subscribed_at: number }>(
@@ -401,7 +433,7 @@ export class UserState extends DurableObject<Env> {
       this.sql.exec("DELETE FROM draft");
     }
     this.sql.exec("DELETE FROM last_submission WHERE submitted_at <= ?", now - DRAFT_TTL_MS);
-    this.sql.exec("DELETE FROM write_calls WHERE at <= ?", now - WRITE_WINDOW_MS);
+    this.sql.exec("DELETE FROM limited_calls WHERE at <= ?", now - LIMIT_WINDOW_MS);
 
     // Still something to clean up later? Set the next alarm for it.
     const draftLeft = this.readDraft();

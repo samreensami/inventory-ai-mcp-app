@@ -1,3 +1,4 @@
+import { errorText } from "../log";
 import { env } from "cloudflare:workers";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -62,7 +63,7 @@ export function registerSearchSalesPolicy(server: McpServer): void {
       try {
         [vector] = (await embedder.embed([question])) as [number[]];
       } catch (error) {
-        console.error(JSON.stringify({ event: "embedding_failed", orgId: tenant.orgId, requestId: tenant.requestId, error: String(error) }));
+        console.error(JSON.stringify({ event: "embedding_failed", orgId: tenant.orgId, requestId: tenant.requestId, error: errorText(error) }));
         return toolError("Could not search the policies because the embeddings service did not respond. Try the same call again in a moment.");
       }
 

@@ -1,3 +1,4 @@
+import { errorText } from "../log";
 import { checkWriteLimit } from "../state/client";
 import { env } from "cloudflare:workers";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -108,7 +109,7 @@ export function registerAddPolicyDocument(server: McpServer): void {
       try {
         vectors = await embedder.embed(doc.passages.map((p) => p.content));
       } catch (error) {
-        console.error(JSON.stringify({ event: "embedding_failed", orgId: tenant.orgId, requestId: tenant.requestId, error: String(error) }));
+        console.error(JSON.stringify({ event: "embedding_failed", orgId: tenant.orgId, requestId: tenant.requestId, error: errorText(error) }));
         return toolError("The document was not saved because the embeddings service did not respond. Try the same call again in a moment.");
       }
 

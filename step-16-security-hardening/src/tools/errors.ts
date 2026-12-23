@@ -1,3 +1,4 @@
+import type { Outcome } from "../audit/call";
 import { RecoverableError } from "../db/tenant";
 
 // Tool errors the model can act on. We return them as results with
@@ -9,8 +10,24 @@ type ToolError = {
   content: { type: "text"; text: string }[];
 };
 
-export function toolError(text: string): ToolError {
-  return { isError: true, content: [{ type: "text", text }] };
+// Step 16: how the audit log should describe each error. Kept beside the
+// result, not in it, so nothing extra is sent to the client.
+const OUTCOME_OF = new WeakMap<object, Outcome>();
+
+export function toolError(text: string, outcome: Outcome = "error"): ToolError {
+  const result: ToolError = { isError: true, content: [{ type: "text", text }] };
+  OUTCOME_OF.set(result, outcome);
+  return result;
+}
+
+/** How a tool's result is recorded in the audit log. */
+export function outcomeOf(result: unknown): Outcome {
+  if (typeof result !== "object" || result === null) return "ok";
+  const known = OUTCOME_OF.get(result);
+  if (known) return known;
+  const { isError, resultType } = result as { isError?: boolean; resultType?: string };
+  if (resultType === "input_required") return "asked";
+  return isError ? "error" : "ok";
 }
 
 /**
@@ -36,12 +53,13 @@ export function missingScope(scope: string, action: string): ToolError {
   return toolError(
     `Forbidden (403): this connection was not granted the "${scope}" scope, so it can't ${action}. ` +
       "The user has to allow that permission when the app asks for it.",
+    "refused",
   );
 }
 
 /** The caller's role in their company is too low (book lesson 18.7). */
 export function forbidden(text: string): ToolError {
-  return toolError(`Forbidden (403): ${text}`);
+  return toolError(`Forbidden (403): ${text}`, "refused");
 }
 
 export const RETRY_READ = "Try the same call again in a moment.";

@@ -1,5 +1,8 @@
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
+import { env } from "cloudflare:workers";
+import { userStateFor } from "../state/client";
 import type { Auth } from "./create-auth";
+import { listMemberships } from "./memberships";
 
 // The three small pages a person sees while connecting the server from Claude
 // or ChatGPT. Better Auth redirects to them with a SIGNED query (`sig`); each
@@ -10,8 +13,9 @@ import type { Auth } from "./create-auth";
 //   /select-company  only when the user belongs to more than one company
 //   /consent         what the app is asking for, for which company: Allow or Deny
 //
-// And one more, outside the OAuth flow (step 7):
-//   /accept-invitation  the link invite_member gives an admin to pass on
+// And two more, outside the OAuth flow:
+//   /accept-invitation  the link invite_member gives an admin to pass on (step 7)
+//   /webhook-secrets    the signing secrets of the person's own webhooks (step 16)
 
 const STYLE = `
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 26rem; margin: 3rem auto; padding: 0 1rem; color: #1f2328; }
@@ -217,6 +221,75 @@ name, so go by the address above. Its ID is <code>${esc(clientId)}</code>.</p>
   );
 }
 
+/** A sign-in form for a page outside the OAuth flow: afterwards, the same page loads again. `title` and `note` are our own words. */
+function signInHere(title: string, note: string, canSignUp: boolean): Response {
+  return page(
+    title,
+    `<h1>${title}</h1>
+<p class="muted">${note}</p>
+<form id="form">
+  ${canSignUp ? `<label for="name">Name <span class="muted">(only to create an account)</span></label>
+  <input id="name" autocomplete="name" maxlength="100">` : ""}
+  <label for="email">Email</label>
+  <input id="email" type="email" autocomplete="email" required>
+  <label for="password">Password${canSignUp ? ' <span class="muted">(at least 10 characters)</span>' : ""}</label>
+  <input id="password" type="password" autocomplete="current-password" minlength="10" required>
+  <button type="submit">Sign in</button>
+  ${canSignUp ? '<button type="button" id="signup">Create account</button>' : ""}
+</form>`,
+    `
+  const val = (id) => document.getElementById(id).value;
+  async function auth(path, body) {
+    const res = await fetch("/api/auth" + path, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || "Something went wrong. Please try again.");
+    location.reload();
+  }
+  document.getElementById("form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    auth("/sign-in/email", { email: val("email"), password: val("password") }).catch(showError);
+  });
+  document.getElementById("signup")?.addEventListener("click", () => {
+    if (!document.getElementById("form").reportValidity()) return;
+    auth("/sign-up/email", { name: val("name").trim() || val("email"), email: val("email"), password: val("password") }).catch(showError);
+  });`,
+  );
+}
+
+/**
+ * Step 16: /webhook-secrets, where a person copies the signing secret of each
+ * webhook they set up with subscribe_to_events. The tool only gives this
+ * address: a secret in a tool result would stay in the chat's history, and
+ * the model would read it. Here, only the signed-in person sees their own,
+ * for companies they are still in.
+ */
+export async function webhookSecretsPage(auth: Auth, request: Request): Promise<Response> {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session) return signInHere("Sign in to see your webhook secrets", "Use the account you connected Claude or ChatGPT with.", false);
+  const userId = session.user.id;
+  const names = new Map((await auth.api.listOrganizations({ headers: request.headers })).map((c) => [c.id, c.name]));
+  const sections: string[] = [];
+  for (const { orgId, since } of await listMemberships(env.AUTH_DB, userId)) {
+    const owner = { orgId, userId };
+    const rows = await userStateFor(owner).webhookSecrets(owner, since);
+    if (rows.length === 0) continue;
+    const items = rows.map((r) => `<li>${esc(r.name)}<br><code>${esc(r.webhook_url)}</code><br>Signing secret: <code>${esc(r.webhook_secret)}</code></li>`);
+    sections.push(`<h2>${esc((names.get(orgId) ?? "Your company").slice(0, 200))}</h2><ul>${items.join("")}</ul>`);
+  }
+  return page(
+    "Your webhook secrets",
+    `<h1>Your webhook secrets</h1>
+<p>Signed in as <strong>${esc(session.user.email)}</strong>. Your receiving server uses a secret to check that a message really came from Stockroom.</p>
+<p class="warn">Copy it straight into that server's settings. Don't paste it into a chat. To replace a secret, subscribe to the same events again.</p>
+${sections.join("") || "<p>You have no webhooks.</p>"}`,
+    "",
+  );
+}
+
 /**
  * /accept-invitation?id=...: the link invite_member gives an admin to pass on
  * (the server sends no email). The person signs in here, sees which company
@@ -236,41 +309,7 @@ export async function acceptInvitationPage(auth: Auth, request: Request): Promis
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session) {
     // Sign in (or create an account) here, then come back to this same page.
-    return page(
-      "Sign in to accept your invitation",
-      `<h1>Sign in to accept your invitation</h1>
-<p class="muted">Use the email address the invitation was sent to.</p>
-<form id="form">
-  <label for="name">Name <span class="muted">(only to create an account)</span></label>
-  <input id="name" autocomplete="name" maxlength="100">
-  <label for="email">Email</label>
-  <input id="email" type="email" autocomplete="email" required>
-  <label for="password">Password <span class="muted">(at least 10 characters)</span></label>
-  <input id="password" type="password" autocomplete="current-password" minlength="10" required>
-  <button type="submit">Sign in</button>
-  <button type="button" id="signup">Create account</button>
-</form>`,
-      `
-  const val = (id) => document.getElementById(id).value;
-  async function auth(path, body) {
-    const res = await fetch("/api/auth" + path, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.message || "Something went wrong. Please try again.");
-    location.reload();
-  }
-  document.getElementById("form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    auth("/sign-in/email", { email: val("email"), password: val("password") }).catch(showError);
-  });
-  document.getElementById("signup").addEventListener("click", () => {
-    if (!document.getElementById("form").reportValidity()) return;
-    auth("/sign-up/email", { name: val("name").trim() || val("email"), email: val("email"), password: val("password") }).catch(showError);
-  });`,
-    );
+    return signInHere("Sign in to accept your invitation", "Use the email address the invitation was sent to.", true);
   }
 
   // Better Auth only shows an invitation to its recipient; anyone else gets an error.

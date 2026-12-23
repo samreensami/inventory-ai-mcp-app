@@ -1,3 +1,4 @@
+import { errorText } from "../log";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
@@ -106,7 +107,7 @@ export function registerBulkImportOrders(server: McpServer): void {
       try {
         await sendImportMessages(messages);
       } catch (error) {
-        console.error(`org:${tenant.orgId} request:${tenant.requestId} import:${importId} queue send failed:`, error instanceof Error ? error.message : String(error));
+        console.error(`org:${tenant.orgId} request:${tenant.requestId} import:${importId} queue send failed:`, errorText(error));
         // Nothing was queued: stop the import with the reason, so its status is honest.
         await forTenant(tenant, (db) => stopImport(db, imp, "The import queue did not accept the rows.")).catch(() => {});
         return toolError("Nothing was imported: the import queue did not accept the rows. Try the same call again in a moment.");

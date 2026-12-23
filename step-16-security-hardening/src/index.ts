@@ -1,12 +1,16 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler } from "agents/mcp/server";
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
+import { auditCall } from "./audit/audit";
+import { readCall } from "./audit/call";
 import { getAuth } from "./auth/auth";
+import { isClosedAuthPath } from "./auth/closed-endpoints";
 import { MCP_PATH, REQUIRED_SCOPES } from "./auth/create-auth";
 import { claimsSchema } from "./auth/identity";
 import { findRole } from "./auth/memberships";
-import { acceptInvitationPage, consentPage, selectCompanyPage, signInPage } from "./auth/pages";
+import { acceptInvitationPage, consentPage, selectCompanyPage, signInPage, webhookSecretsPage } from "./auth/pages";
 import { createServer } from "./server";
+import { requestLimitWait } from "./state/client";
 // Step 11: the Durable Object class, exported so the runtime can run it
 // (declared in cloudflare.config.ts with exports.durableObject).
 export { UserState } from "./state/user-state";
@@ -81,6 +85,15 @@ function unavailable(message: string): Response {
   });
 }
 
+/** 429 when this person has sent too many requests in the last minute (src/state/user-state.ts, LIMITS.request). */
+function tooManyRequests(seconds: number): Response {
+  const message = `Too many requests. Try again in ${seconds} second${seconds === 1 ? "" : "s"}.`;
+  return new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }), {
+    status: 429,
+    headers: { "content-type": "application/json", "retry-after": String(seconds) },
+  });
+}
+
 /**
  * /mcp behind sign-in. No token, a bad token, or a token for another server
  * gets a 401 whose WWW-Authenticate header points at our protected-resource
@@ -100,6 +113,14 @@ const protectMcp = () => requireMcpAuth(
     // here and a demoted admin is a plain member on their very next call.
     const role = await findRole(env.AUTH_DB, claims.data.sub, claims.data.org_id);
     if (role === null) return noLongerMember();
+
+    // Step 16: before any business database is touched, so a flood stays cheap.
+    const wait = await requestLimitWait({ orgId: claims.data.org_id, userId: claims.data.sub });
+    if (wait !== null) return tooManyRequests(wait);
+
+    // Which tool this is, read before the SDK can refuse the call by itself.
+    const read = await readCall(request);
+    if ("refused" in read) return read.refused;
 
     // Which database holds this company's data. No placement: refuse, never
     // guess the shared database (TENANCY.md section 4).
@@ -126,10 +147,13 @@ const protectMcp = () => requireMcpAuth(
       requestId,
       scopes: claims.data.scope.split(" ").filter(Boolean),
     };
-    const authInfo = toAuthInfo(claims.data.azp, RESOURCE, claims.data.exp, tenant);
+    const authInfo = toAuthInfo(claims.data.azp, RESOURCE, claims.data.exp, tenant, read.call);
     // The SDK's standard way to hand a verified caller to handlers: they read
     // it from ctx.http.authInfo, only through requireTenant() (src/tenant/context.ts).
-    return mcpHandler.fetch(request, { authInfo });
+    const answer = mcpHandler.fetch(read.request, { authInfo });
+    // Registered before the tool finishes, so the call is recorded even if the client hangs up.
+    if (read.call) waitUntil(auditCall(tenant, claims.data.azp, read.call, answer));
+    return answer;
   },
   // Step 16: the first 401 asks for sales:read only (challengeScopes defaults
   // to requiredScopes). A tool that needs more answers 403 and names the extra
@@ -161,6 +185,7 @@ export default {
     // Better Auth: sign-in, the OAuth endpoints, JWKS, and the discovery
     // documents clients read after their first 401.
     if (pathname.startsWith("/api/auth/") || AUTH_DISCOVERY_PATHS.has(pathname)) {
+      if (isClosedAuthPath(pathname)) return new Response("Not found\n", { status: 404 });
       return getAuth().handler(request);
     }
 
@@ -169,6 +194,7 @@ export default {
       if (pathname === "/select-company") return selectCompanyPage(getAuth(), request);
       if (pathname === "/accept-invitation") return acceptInvitationPage(getAuth(), request);
       if (pathname === "/consent") return consentPage(getAuth(), request);
+      if (pathname === "/webhook-secrets") return webhookSecretsPage(getAuth(), request);
     }
 
     // A friendly hint for anyone who opens the Worker's URL in a browser.

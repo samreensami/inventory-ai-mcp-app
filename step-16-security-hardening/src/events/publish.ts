@@ -1,3 +1,4 @@
+import { errorText } from "../log";
 import { env } from "cloudflare:workers";
 import type { EventMessage } from "./message";
 import type { OutboxRef } from "./outbox";
@@ -30,7 +31,7 @@ export async function publishAfterCommit(refs: readonly OutboxRef[]): Promise<nu
     return unique.length;
   } catch (error) {
     const who = `org:${unique[0]!.envelope.orgId} request:${unique[0]!.envelope.requestId}`;
-    console.warn(`${who} event send failed, left in the outbox: ${error instanceof Error ? error.message : String(error)}`);
+    console.warn(`${who} event send failed, left in the outbox: ${errorText(error)}`);
     return 0;
   }
 }

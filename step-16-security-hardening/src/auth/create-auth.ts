@@ -2,6 +2,7 @@ import { cimd } from "@better-auth/cimd";
 import { mcp } from "@better-auth/mcp";
 import { APIError, betterAuth } from "better-auth";
 import { jwt, organization } from "better-auth/plugins";
+import { errorText } from "../log";
 import { listMemberships } from "./memberships";
 
 /**
@@ -63,6 +64,13 @@ export function createAuth({ db, baseURL, secret, onCompanyCreated }: AuthConfig
     // Counters live in D1, so every copy of the Worker shares them. In memory,
     // each copy would keep its own count and brute force would slip through.
     rateLimit: { enabled: true, storage: "database" },
+    // Step 16: whose attempts to count. Cloudflare sets this header itself and
+    // replaces any copy the caller sends; X-Forwarded-For (Better Auth's
+    // default) can carry whatever the caller wrote.
+    advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
+    // Step 16: only the message. Better Auth's extra details can hold the
+    // email of someone who mistyped a password.
+    logger: { log: (level, message) => console[level === "debug" ? "log" : level](`auth: ${errorText(message)}`) },
     telemetry: { enabled: false },
 
     databaseHooks: {
@@ -109,7 +117,7 @@ export function createAuth({ db, baseURL, secret, onCompanyCreated }: AuthConfig
             } catch (error) {
               console.error(
                 `org:${organization.id} could not record the new company's tier:`,
-                error instanceof Error ? error.message : String(error),
+                errorText(error),
               );
             }
           },

@@ -2,7 +2,7 @@ import { exports } from "cloudflare:workers";
 import type { TenantContext } from "../tenant/context";
 import { tenantObjectName } from "../tenant/names";
 import { toolError } from "../tools/errors";
-import { type Owner, WRITE_LIMIT } from "./user-state";
+import { LIMITS, type LimitKind, type Owner, type Slot } from "./user-state";
 
 // The only way the rest of the server reaches a UserState object. The name
 // comes from the tenant context (the verified token), through
@@ -24,21 +24,49 @@ export function userStateFor(tenant: Pick<TenantContext, "orgId" | "userId">) {
 
 type ToolError = ReturnType<typeof toolError>;
 
-/**
- * Instruction 5: call at the start of every write tool. Returns null when the
- * call may go ahead, or a recoverable error that says exactly when to retry.
- */
-export async function checkWriteLimit(tenant: Pick<TenantContext, "orgId" | "userId">): Promise<ToolError | null> {
-  let slot;
+type Person = Pick<TenantContext, "orgId" | "userId">;
+
+/** One call against one of the person's limits. Null when the counter itself didn't answer. */
+async function takeSlot(person: Person, kind: LimitKind): Promise<Slot | null> {
   try {
-    slot = await userStateFor(tenant).takeWriteSlot(ownerOf(tenant));
+    return await userStateFor(person).takeSlot(ownerOf(person), kind);
   } catch {
-    // Fail closed: without the counter we can't tell whether the limit is reached.
-    return toolError("Nothing was changed: the rate-limit check did not respond. Try the same call again in a few seconds.");
+    return null;
   }
+}
+
+/** What each limit counts, for the message the model reads. */
+const COUNTS: Record<Exclude<LimitKind, "request">, string> = { write: "changes", ai: "searches" };
+
+/**
+ * Returns null when the call may go ahead, or a recoverable error that says
+ * exactly when to retry. Every tool that changes something calls this first,
+ * through checkWriteLimit(); the AI limit is applied in src/tools/guard.ts.
+ */
+export async function checkLimit(person: Person, kind: Exclude<LimitKind, "request">): Promise<ToolError | null> {
+  const slot = await takeSlot(person, kind);
+  // Fail closed: without the counter we can't tell whether the limit is reached.
+  if (!slot) return toolError("Nothing was changed: the rate-limit check did not respond. Try the same call again in a few seconds.");
   if (slot.allowed) return null;
   return toolError(
-    `Rate limit reached: at most ${WRITE_LIMIT} changes per user per minute. Nothing was changed. ` +
+    `Rate limit reached: at most ${LIMITS[kind]} ${COUNTS[kind]} per user per minute. Nothing was changed. ` +
       `Try this same call again in ${slot.retryAfterSeconds} second${slot.retryAfterSeconds === 1 ? "" : "s"}.`,
+    "rate_limited",
   );
+}
+
+/** Step 11: call at the start of every write tool. */
+export const checkWriteLimit = (person: Person): Promise<ToolError | null> => checkLimit(person, "write");
+
+/**
+ * Step 16: every request to /mcp counts, so a loop or a stolen token can't
+ * read without end. Returns the seconds to wait, or null to go ahead.
+ *
+ * Fails OPEN, unlike the two above: a counter that is down should not take
+ * every read down with it, and changes and AI calls are still refused.
+ */
+export async function requestLimitWait(person: Person): Promise<number | null> {
+  const slot = await takeSlot(person, "request");
+  if (!slot) console.warn(`org:${person.orgId} the request limit could not be checked`);
+  return slot && !slot.allowed ? slot.retryAfterSeconds : null;
 }

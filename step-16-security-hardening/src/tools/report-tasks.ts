@@ -1,5 +1,6 @@
-import { type McpServer, ProtocolError, ProtocolErrorCode, inputResponse } from "@modelcontextprotocol/server";
+import { type McpServer, ProtocolError, ProtocolErrorCode, type ServerContext, inputResponse } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { noteOutcome } from "../audit/call";
 import { RecoverableError, forTenant } from "../db/tenant";
 import { cancelRun, findRun, type RunRow } from "../reports/store";
 import { sendConfirmation, terminateRun } from "../reports/runner";
@@ -23,8 +24,9 @@ function notFound(): ProtocolError {
  * same scope as starting one. Tasks aren't tools, so the SDK's per-tool check
  * (src/auth/tool-scopes.ts) never sees them and this is a JSON-RPC error.
  */
-function requireWriteScope(tenant: TenantContext): void {
+function requireWriteScope(tenant: TenantContext, ctx: ServerContext): void {
   if (hasScope(tenant, "sales:write")) return;
+  noteOutcome(ctx, "refused");
   throw new ProtocolError(
     ProtocolErrorCode.InvalidRequest,
     'Forbidden (403): this connection was not granted the "sales:write" scope, so it can\'t change a report task.',
@@ -62,8 +64,9 @@ export function registerReportTasks(server: McpServer): void {
   // ctx.mcpReq.inputResponses before the handler runs.
   low.setRequestHandler("tasks/update", { params: taskIdParams }, async ({ taskId }, ctx) => {
     const tenant = requireTenant(ctx);
-    requireWriteScope(tenant);
+    requireWriteScope(tenant, ctx);
     const row = await ownRun(tenant, taskId);
+    noteOutcome(ctx, "ok");
     // Answers to questions that aren't outstanding are ignored (the spec's rule).
     if (toTask(row).status !== "input_required") return {};
     const answer = inputResponse(ctx.mcpReq.inputResponses, CONFIRM_KEY);
@@ -78,8 +81,9 @@ export function registerReportTasks(server: McpServer): void {
 
   low.setRequestHandler("tasks/cancel", { params: taskIdParams }, async ({ taskId }, ctx) => {
     const tenant = requireTenant(ctx);
-    requireWriteScope(tenant);
+    requireWriteScope(tenant, ctx);
     const row = await ownRun(tenant, taskId);
+    noteOutcome(ctx, "ok");
     const status = toTask(row).status;
     // A finished task stays as it is.
     if (status !== "working" && status !== "input_required") return {};

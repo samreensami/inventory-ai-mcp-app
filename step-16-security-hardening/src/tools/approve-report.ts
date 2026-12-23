@@ -1,3 +1,4 @@
+import { errorText } from "../log";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
@@ -82,7 +83,7 @@ export function registerApproveReport(server: McpServer): void {
         // Who approved comes from the verified tenant context, never from input.
         await sendApproval(run_id, { approverId: tenant.userId, requestId: tenant.requestId });
       } catch (error) {
-        console.error(`org:${tenant.orgId} request:${tenant.requestId} report:${run_id} approval send failed:`, error instanceof Error ? error.message : String(error));
+        console.error(`org:${tenant.orgId} request:${tenant.requestId} report:${run_id} approval send failed:`, errorText(error));
         return toolError("The approval could not be sent to the report job. Try the same call again in a moment.");
       }
 

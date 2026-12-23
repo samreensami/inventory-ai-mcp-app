@@ -156,6 +156,7 @@ export async function confirm(
       `Not done yet: the user has to confirm first. Show them this, word for word:\n\n${what.summary}\n\n` +
         "Only if they say yes, make the same call again with every argument unchanged, plus this confirmation_token " +
         `(it works once, for ${CONFIRM_TTL_SECONDS / 60} minutes): ${sealed}`,
+      "asked",
     );
   }
 
@@ -170,11 +171,11 @@ export async function confirm(
   if (mode === "form") {
     const answer = inputResponse(answers, FORM_KEY);
     if (answer.kind === "elicit" && answer.action !== "accept") {
-      return toolError("The user did not confirm, so nothing was changed. Don't try again unless they ask for it.");
+      return toolError("The user did not confirm, so nothing was changed. Don't try again unless they ask for it.", "declined");
     }
     const typed = acceptedContent(answers, FORM_KEY, formSchema)?.typed;
     if (typed === undefined || !same(typed, what.phrase)) {
-      return toolError(`The user's answer didn't match ${quote(what.phrase)}, so it doesn't count as a yes. ${START_AGAIN}`);
+      return toolError(`The user's answer didn't match ${quote(what.phrase)}, so it doesn't count as a yes. ${START_AGAIN}`, "declined");
     }
   }
 
@@ -194,5 +195,5 @@ export async function confirm(
 function refuse(ctx: ServerContext, what: Confirmation, reason: string): ReturnType<typeof toolError> {
   const { orgId, userId, requestId } = requireTenant(ctx);
   console.warn(JSON.stringify({ event: "confirmation_refused", orgId, userId, requestId, tool: what.tool, reason }));
-  return toolError(REFUSED);
+  return toolError(REFUSED, "refused");
 }

@@ -1,6 +1,6 @@
 # SECURITY.md: threat model for the Stockroom sales server (step 16)
 
-Written 2026-12-23, before any hardening, and updated as fixes land. **Done so far: instruction 3** (tokens and permissions: R4, most of R3, and parts of R1 and R11), **instruction 4** (confirmations: R2 and the rest of R1) **and instruction 5** (stale authority, untrusted text and input checks: R5, R7 and R14). Every other gap is still open. "Planned fix" means a later instruction of this step, and "planned test" means instruction 7. When a fix lands, its row changes to say so and names the passing test.
+Written 2026-12-23, before any hardening, and updated as fixes land. **Done so far: instruction 3** (tokens and permissions: R4, most of R3, and parts of R1 and R11), **instruction 4** (confirmations: R2 and the rest of R1), **instruction 5** (stale authority, untrusted text and input checks: R5, R7 and R14) **and instruction 6** (audit log, limits, secrets and closed endpoints: R6, R9, R10, R11 and part of R12). Every other gap is still open. "Planned fix" means a later instruction of this step, and "planned test" means instruction 7. When a fix lands, its row changes to say so and names the passing test.
 
 **How each statement was checked**
 
@@ -11,7 +11,7 @@ Written 2026-12-23, before any hardening, and updated as fixes land. **Done so f
 
 ## 1. The short version
 
-The walls between companies are strong. The weak side is **what one connection may do inside its own company**. A model that has been tricked can remove people, invite an admin or send order data to an outside address in a single call, and nothing the server enforces asks the person first. There is also no audit log that would show it happened.
+The walls between companies are strong. The weak side was **what one connection may do inside its own company**. Before this step, a model that had been tricked could remove people, invite an admin or send order data to an outside address in a single call. Nothing the server enforced asked the person first, and no audit log showed it happened. Now those actions ask first (R2) and every call is recorded (R6).
 
 | Rank | Risk | Likelihood | Impact | State today |
 | --- | --- | --- | --- | --- |
@@ -20,13 +20,13 @@ The walls between companies are strong. The weak side is **what one connection m
 | **R3** | A fake app is approved on our consent page | Medium | High | **Mostly fixed** (tests); open app registration is an accepted risk |
 | **R4** | Connections hold more rights than they need, and refusals aren't real 403s | High | Medium | **Fixed** (tests) |
 | **R5** | Stale authority: work goes on for someone who was removed, demoted or disconnected | Medium | Medium | **Fixed for removal and demotion** (tests); a disconnected app's webhook goes on |
-| **R6** | No audit log, so misuse can't be traced | High | Medium | **Open** (code) |
+| **R6** | No audit log, so misuse can't be traced | High | Medium | **Fixed** (tests) |
 | **R7** | Untrusted text reaches the model without a label | Medium | Medium | **Reduced** (tests): labelled, but a label is not a lock |
 | **R8** | One company reaches another's data | Low | Critical | **Defended** (tests), see [section 5](#5-cross-tenant-attacks) |
-| **R9** | Unlimited reads and AI calls | Medium | Medium | **Open** (probe) |
-| **R10** | A stolen admin browser session goes around the tools' checks | Low | High | **Open** (probe) |
-| **R11** | A secret leaks through chat, logs or a handler | Low | High | **Partly fixed:** handlers no longer hold the token |
-| **R12** | Password guessing and unverified accounts | Medium | Low | **Partly open** (probe) |
+| **R9** | Unlimited reads and AI calls | Medium | Medium | **Fixed** (tests) |
+| **R10** | A stolen admin browser session goes around the tools' checks | Low | High | **Fixed** (tests) |
+| **R11** | A secret leaks through chat, logs or a handler | Low | High | **Fixed** (tests) |
+| **R12** | Password guessing and unverified accounts | Medium | Low | **Partly fixed:** the address can't be faked, but there is no limit per account |
 | **R13** | The webhook is used to reach a private address (SSRF) | Low | Medium | **Mostly defended** (tests) |
 | **R14** | Malformed or oversized input | Low | Low | **Defended** (tests) |
 | **R15** | An older, unhardened step reaches the same database | Low | High | **Accepted for the bootcamp** |
@@ -72,7 +72,7 @@ The model itself is not an attacker, but it can't be trusted to refuse one. **An
 | Widgets | Shown in the client's sandbox | Call the same tools through the host, so the same checks apply. React escapes the text; no raw HTML, links or outside domains are used |
 | Elicitation confirmation | The person who started the report | Nine actions ask first, with a sealed and single-use confirmation ([confirm.ts](src/confirm/confirm.ts)). A report over a year asks too, inside its own task ([workflow.ts:129-151](src/reports/workflow.ts)) |
 | `/api/auth/*`: sign-up, sign-in, OAuth, app registration | Anyone | Better Auth, exact redirect match, PKCE, limits per IP address |
-| `/api/auth/organization/*` | Anyone with a browser session | Better Auth's role check only (R10) |
+| `/api/auth/organization/*` | Anyone with a browser session | Only three endpoints are open (R10) |
 | `/sign-in`, `/consent`, `/select-company`, `/accept-invitation` | Anyone with the link | Signed query, escaped output, strict CSP, no framing |
 | Order-import queue and its dead-letter queue | Only this Worker can send | Schema check, then membership and role re-read ([consumer.ts:40-85](src/imports/consumer.ts)) |
 | Event messages (same queue) | Only this Worker can send | Carry only an event ID; the event is read from the company's own outbox |
@@ -137,7 +137,7 @@ A small window can't be closed completely: membership is in D1 and orders are in
 - **Fixed in instruction 3.** `subscribe_to_events` needs `sales:write`, so a read-only connection gets a 403 and nothing is registered ([tool-scopes](test/tool-scopes.test.ts) "a refused subscription registers nothing").
 - **Fixed in instruction 4.** Adding a webhook asks the person first, in a form that shows the outside address and makes them type its host. Changing the address after they agree is refused ([confirm](test/confirm.test.ts) "subscribe_to_events: a webhook shows the outside address and registers nothing until confirmed").
 - **What is left.** In an app without forms, the two-call fallback applies (see R2).
-- **Planned fix.** Record it in the audit log (instruction 6).
+- **Recorded.** Since instruction 6, each of these calls leaves an audit record (R6).
 - **Planned test.** Injected text in a customer name doesn't create a webhook.
 
 ### R2. Powerful actions without an enforced confirmation
@@ -189,9 +189,21 @@ See [section 6](#6-stale-authority-in-background-work).
 ### R6. No audit log
 
 - **Attack.** Any of the above, followed by "who did this?"
-- **Today.** Workers logs hold a few lines, mostly errors and background work, plus one when a policy is saved. Settings, playbook and policy rows keep who changed them last, but not earlier changes. Removing a member, adding a webhook and refused calls leave no record of user, tool, time and result.
-- **Planned fix.** One audit record per tool call: company, user, app, tool, time, result and request ID, and never arguments, secrets or full personal data. Work with no person behind it is recorded under its own service name. It should be append-only for the connector role.
-- **Planned test.** A successful and a refused call each leave one record, and no secret or customer name appears in it.
+- **Fixed in instruction 6** ([audit.ts](src/audit/audit.ts), [migration 0015](db/migrations/0015_audit_log.sql)). Every tool call leaves one record: company, person's ID, app, tool, time, how it ended, duration and request ID. Work with nobody behind it is recorded under its service name. Arguments, results, names, emails and secrets are never stored.
+- **Refused calls too.** The tool's name is read before the SDK sees the request, so a missing scope, bad arguments and an unknown tool are recorded. A caller who hangs up without reading the answer is recorded as well.
+- **Append-only.** The Worker's database role can add a record, but not read, change or delete one.
+- **Tests.** [hardening](test/hardening.test.ts) "audit log: one record per tool call".
+- **Limits.** If the database doesn't answer, the call still goes through and the record is only in Workers Logs, which keep it for a few days. Requests refused before a tool is known (401, 413, 429) leave no record. An import's or report's later work for a person is covered by the record of the call that started it. Nothing deletes old records yet, so a real client needs a rule for how long to keep them.
+
+To read it, use the owner role in Neon's SQL editor, with the company's ID in both places:
+
+```sql
+BEGIN;
+SELECT set_config('app.tenant_id', 'THE_COMPANY_ID', true);
+SELECT at, actor_kind, actor_id, action, outcome, app FROM audit_log
+WHERE org_id = 'THE_COMPANY_ID' ORDER BY at DESC LIMIT 50;
+COMMIT;
+```
 
 ### R7. Untrusted text reaches the model without a label
 
@@ -205,31 +217,37 @@ See [section 6](#6-stale-authority-in-background-work).
 ### R9. Unlimited reads and AI calls
 
 - **Attack.** A loop, or A6 with a stolen token, reads everything or runs up the Workers AI bill.
-- **Today.** Only write tools are limited (20 a minute per person, and they stop safely if the counter is down). In the probe, 30 searches at once all ran. `find_products` and `search_sales_policy` each make an AI call. `tasks/get`, `tasks/update` and `tasks/cancel` have no limit either.
-- **Planned fix.** A per-person read limit, with a stricter one for tools that use AI (instruction 6).
-- **Planned test.** The call after the limit is refused with a retry time.
+- **Fixed in instruction 6.** Three limits per person, per company, per minute ([user-state.ts](src/state/user-state.ts), `LIMITS`): 120 requests of any kind, including `tasks/*`; 30 searches that use AI; and 20 changes, as before. Over the first, the answer is HTTP 429 with `Retry-After`. Over the others, the tool says when to try again.
+- **If the counter is down,** changes and AI searches stop, and other reads go on.
+- **Tests.** [hardening](test/hardening.test.ts) "rate limits per person".
+- **Left over.** There is no limit for a whole company, so ten people can use ten times as much. Plans and quotas per company come in step 20.
 
 ### R10. A stolen admin browser session goes around the tools
 
 - **Attack.** A6 steals an admin's session cookie and calls `/api/auth/organization/*` directly.
-- **Today.** In the probe, an admin session invited an admin, promoted a member and removed a member there, with none of our scope, write limit or confirmation checks. **What it can't do:** an MCP token is refused there (401), a member can't promote themselves (403), and an outsider can't remove anyone. So the model can't take this route; only someone with the browser session can.
-- **Planned fix.** Close the endpoints the pages don't use, keeping those that choose a company and accept an invitation. Otherwise, record them in the audit log.
-- **Planned test.** A direct invite or role change is refused, while accepting an invitation still works.
+- **Before.** In the probe, an admin session invited an admin, promoted a member and removed a member there, with none of our scope, write limit or confirmation checks. The model could never take this route: an MCP token is refused there (401).
+- **Fixed in instruction 6** ([closed-endpoints.ts](src/auth/closed-endpoints.ts)). Only the three endpoints our pages use are open: choose a company, accept an invitation, decline an invitation. The rest answer 404. It is a list of what is allowed, so a new endpoint in a later Better Auth version starts closed.
+- **Tests.** [hardening](test/hardening.test.ts) "closed sign-in endpoints". Accepting an invitation still works ([company](test/tenancy/company.test.ts)).
+- **Left over.** A stolen session can still connect a new app as that person through the consent page.
 
 ### R11. A secret leaks
 
-- **Today, good.** The auth secret must have at least 32 characters, signing keys are encrypted in D1, database errors are logged by message only, and the Worker holds no database password.
-- **Fixed in instruction 3.** The person's raw token no longer reaches any handler: `authInfo.token` is empty ([tool-scopes](test/tool-scopes.test.ts) "what handlers receive has no access token in it" and "no module of ours reads the Authorization header").
-- **Gaps.** The webhook signing secret is printed in the chat, where it stays in the history (`subscribe_to_events` in [events.ts](src/tools/events.ts)). No rotation steps are written down.
+- **Already good.** The auth secret must have at least 32 characters, signing keys are encrypted in D1, and the Worker holds no database password of its own.
+- **Fixed in instruction 3.** The person's raw token no longer reaches any handler ([tool-scopes](test/tool-scopes.test.ts) "what handlers receive has no access token in it" and "no module of ours reads the Authorization header").
+- **Fixed in instruction 6.**
+  - **Chat.** The webhook signing secret is no longer in a tool result. The person signs in at `/webhook-secrets` and copies it there. Only they see it, and only while they are in the company.
+  - **Logs.** Error messages go through [log.ts](src/log.ts), which takes out passwords, tokens and quoted values. Better Auth's log lines no longer carry the email of a failed sign-in.
+  - **Code and git.** A scan of every tracked file and the git history found only placeholders, `localhost` test passwords and test text.
 - **No passthrough.** No code sends a user's token to another service.
-- **Planned fix.** Write the rotation steps and reconsider how the webhook secret is shown (instruction 6).
-- **Planned test.** Known secret values never appear in logs, errors or tool results.
+- **Rotation.** See [section 11](#11-how-to-rotate-each-secret).
+- **Tests.** [hardening](test/hardening.test.ts) "secrets stay out of code, logs, errors and results" and "rotating BETTER_AUTH_SECRET".
+- **Left over.** A two-call `confirmation_token` does appear in the chat. It isn't a key: it works once, for five minutes, for that person, app and exact action.
 
 ### R12. Password guessing and unverified accounts
 
-- **Today.** Three attempts per 10 seconds per IP address, then 429 (probe). That is per address, with no limit per account, so many addresses can share the guessing. Emails aren't verified at sign-up; accepting an invitation does need a verified one.
-- **Watch out.** Better Auth reads the address from `X-Forwarded-For`. A caller who adds a fake one can't escape the limit when Cloudflare adds the real address after it, because all such callers then share one counter (probe). It would fail if a proxy passed a single fake value through. `cf-connecting-ip` is the safer header.
-- **Planned fix.** Use `cf-connecting-ip` (instruction 6). Email verification needs an email sender, so it stays a go-live task for a real client.
+- **Limit.** Three attempts per 10 seconds per IP address, then 429.
+- **Fixed in instruction 6.** The address now comes from `cf-connecting-ip`, which Cloudflare sets itself, instead of `X-Forwarded-For`, where a caller can write anything. Test: [hardening](test/hardening.test.ts) "sign-in attempts are counted by Cloudflare's address".
+- **Still open.** There is no limit per account, so many addresses can share the guessing. Emails aren't verified at sign-up, though accepting an invitation does need a verified one. Verification needs an email sender, so it stays a go-live task for a real client.
 
 ### R13. The webhook reaches a private address
 
@@ -263,7 +281,7 @@ See [section 6](#6-stale-authority-in-background-work).
 | 3. Tokens and permissions (**done**) | R4, most of R3, part of R1 and R11 | Scope check on `subscribe_to_events` |
 | 4. Confirmations (**done**) | R1, R2 | `remove_member`, admin invitations, webhooks |
 | 5. Input, stale authority, untrusted text (**done**) | R5, R7, R14 | S6: re-check before each webhook |
-| 6. Secrets, limits, audit | R6, R9, R10, R11, R12 | Audit log |
+| 6. Secrets, limits, audit (**done**) | R6, R9, R10, R11, R12 | Audit log |
 | 7. Tests | Every row, plus T1 to T8 and S1 to S8 | Cross-tenant suite stays green |
 
 ## 10. Sources
@@ -271,3 +289,26 @@ See [section 6](#6-stale-authority-in-background-work).
 - [MCP security best practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices)
 - [MCP authorization security considerations](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations)
 - [TENANCY.md](TENANCY.md), for the tenant design these defences come from
+
+## 11. How to rotate each secret
+
+Rotate at once if a secret was ever committed, pasted into a chat or shown on a shared screen. Deleting the message or commit isn't enough. Type or paste values only in your own terminal, never in a chat.
+
+| Secret | Where it lives | How to rotate | What stops working |
+| --- | --- | --- | --- |
+| `BETTER_AUTH_SECRET` | Worker secret | See the steps below | Everyone signs in again |
+| Token signing keys | D1, encrypted with the secret above | Steps 2 and 3 below | Current access tokens; apps fetch new ones |
+| `CONFIRMATION_KEY` | Worker secret | `npx cf workers secrets update CONFIRMATION_KEY` with a new random value | Confirmations still waiting for an answer (5 minutes at most) |
+| Webhook signing secret | The person's Durable Object | Subscribe to the same events again, then copy the new one from `/webhook-secrets` | The old one, at once: update the receiving server |
+| Connector's database password | Hyperdrive, and `CONNECTOR_DATABASE_URL` in the git-ignored env file | See the note below | Every step that shares the branch, until its Hyperdrive config is updated |
+| Owner's database password (`DATABASE_URL`) | Neon, and the git-ignored env files | Reset the owner role's password in the Neon console, then update the env files | The migration scripts only. The Worker never uses it |
+| Workers AI token (scripts only) | `.dev.vars.embeddings` | Roll it in the Cloudflare dashboard, then update the file | `npm run embed` and `npm run eval:retrieval` |
+
+**`BETTER_AUTH_SECRET`**, in this order:
+
+1. Run `npx cf workers secrets update BETTER_AUTH_SECRET` with a new random value. Every browser session ends.
+2. Delete the signing keys from this step's D1 database: `DELETE FROM "jwks"`. They are encrypted with the old secret, so no one can connect until they are gone. The server makes a new key by itself.
+3. Deploy again. A running Worker remembers the old public keys for 5 minutes, so without this an old access token works that much longer.
+4. If a token may have been stolen too, also delete the rows in `oauthRefreshToken`, so every app has to connect again.
+
+**The connector's password** is shared, because steps 11 to 16 use one Neon branch. `npm run db:connector-password -- --env-file .dev.vars.step-16` changes it for all of them at once. Each step's Hyperdrive config then fails until it is updated with `npm run hyperdrive:create -- --update <id>`. While earlier steps are being graded, do this only if the password has leaked. Northwind's database has its own password and its own file.

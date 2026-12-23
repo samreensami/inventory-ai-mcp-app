@@ -9,6 +9,8 @@ export type Role = "admin" | "member";
 export interface Membership {
   orgId: string;
   role: Role;
+  /** When this membership began, in milliseconds. */
+  since: number;
 }
 
 /**
@@ -23,10 +25,10 @@ function toRole(raw: string): Role {
 
 export async function listMemberships(db: D1Database, userId: string): Promise<Membership[]> {
   const { results } = await db
-    .prepare('SELECT "organizationId" AS orgId, "role" FROM "member" WHERE "userId" = ?')
+    .prepare('SELECT "organizationId" AS orgId, "role", "createdAt" AS createdAt FROM "member" WHERE "userId" = ?')
     .bind(userId)
-    .all<{ orgId: string; role: string }>();
-  return results.map((r) => ({ orgId: r.orgId, role: toRole(r.role) }));
+    .all<{ orgId: string; role: string; createdAt: string | number }>();
+  return results.map((r) => ({ orgId: r.orgId, role: toRole(r.role), since: new Date(r.createdAt).getTime() }));
 }
 
 /** The user's current role in one company, or null if they are not a member. */

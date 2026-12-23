@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
 import { CONFIRM_NOTE, confirm, confirmationToken } from "../confirm/confirm";
@@ -46,7 +47,8 @@ export function registerEventTools(server: McpServer): void {
         "and sales.threshold_reached (a month's sales reached the company's monthly_sales_target setting: month, total, threshold). " +
         "Optionally give an https webhook URL on the public internet to have each event POSTed there as JSON " +
         "({ eventId, name, timestamp, data }); without one, read events with list_recent_events. The result then holds " +
-        "webhook_secret, shown once: give it to the user to verify each POST's webhook-signature (Standard Webhooks). " +
+        "webhook_secret_page: a page where the user signs in and copies the secret that verifies each POST's webhook-signature " +
+        "(Standard Webhooks). Give them the link; the secret never belongs in the chat. " +
         "Subscribing again replaces the webhook and its secret for those events. Only call it when the user asks to be told about these events. Without a webhook it subscribes at once. " +
         "With a webhook:" +
         CONFIRM_NOTE,
@@ -57,7 +59,7 @@ export function registerEventTools(server: McpServer): void {
           .describe("Optional https URL to POST each event to. Private, local and redirecting addresses are refused."),
         confirmation_token: confirmationToken,
       }),
-      outputSchema: z.object({ subscriptions: z.array(subscriptionSchema), webhook_secret: z.string().nullable() }),
+      outputSchema: z.object({ subscriptions: z.array(subscriptionSchema), webhook_secret_page: z.string().nullable() }),
       // Not idempotent: each call with a webhook makes a new signing secret.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
@@ -83,20 +85,22 @@ export function registerEventTools(server: McpServer): void {
         }, confirmation_token);
         if (answer) return answer;
       }
-      const secret = url ? newWebhookSecret() : null;
+      // Step 16: the secret itself never goes in the result, where it would stay
+      // in the chat's history. The person reads it on a page behind their own sign-in.
+      const secretPage = url ? `${env.BETTER_AUTH_URL}/webhook-secrets` : null;
       const owner = ownerOf(tenant);
-      const subscriptions = await userStateFor(owner).subscribeEvents(owner, [...new Set(events)], url, secret);
+      const subscriptions = await userStateFor(owner).subscribeEvents(owner, [...new Set(events)], url, url ? newWebhookSecret() : null);
       return {
         content: [
           {
             type: "text",
             text:
               `Subscribed to ${events.join(" and ")}${url ? " with a webhook" : ""}. ` +
-              (secret ? `Signing secret, shown only now: ${secret}. ` : "") +
+              (secretPage ? `The user can copy the signing secret here, after signing in: ${secretPage} (never in the chat). ` : "") +
               "Call list_recent_events to see events as they happen.",
           },
         ],
-        structuredContent: { subscriptions, webhook_secret: secret },
+        structuredContent: { subscriptions, webhook_secret_page: secretPage },
       };
     },
   );

@@ -1,3 +1,4 @@
+import { errorText } from "../log";
 import { env } from "cloudflare:workers";
 import pg from "pg";
 
@@ -59,7 +60,7 @@ export async function withConnection<T>(binding: string, work: (client: pg.Clien
   // If the connection drops while idle, pg emits "error" on the client. With
   // no listener that would crash the request; with one, it is logged and the
   // query in flight fails normally. Only the message: never rows or SQL.
-  client.on("error", (error) => console.error("database connection error:", error.message));
+  client.on("error", (error) => console.error("database connection error:", errorText(error)));
   await client.connect();
   try {
     return await work(client);

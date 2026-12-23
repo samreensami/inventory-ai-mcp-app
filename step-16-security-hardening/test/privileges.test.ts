@@ -56,6 +56,7 @@ describe("the Worker's database role", () => {
       "reports",
       "event_outbox",
       "company_event_settings",
+      "audit_log",
     ];
     const kinds = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"];
     const rows = await ownerSql<{ table: string; privilege: string }>(
@@ -66,6 +67,8 @@ describe("the Worker's database role", () => {
       [CONNECTOR, tables, kinds],
     );
     expect(rows.map((r) => `${r.table} ${r.privilege}`)).toEqual([
+      // Step 16: records can be added, and nothing else, not even read.
+      "audit_log INSERT",
       "categories SELECT",
       // Step 15: the monthly sales target, read with the settings and written by admins.
       "company_event_settings INSERT",
@@ -148,8 +151,8 @@ describe("row-level security", () => {
     );
     // 10 from step 6, tenants and company_settings (step 7), policy_documents and policy_passages (step 8),
     // company_playbooks (step 10), imports and import_rows (step 12), report_runs, report_parts and reports (step 13),
-    // event_outbox and company_event_settings (step 15)
-    expect(tables.length).toBe(22);
+    // event_outbox and company_event_settings (step 15), audit_log (step 16)
+    expect(tables.length).toBe(23);
     expect(tables.filter((t) => !t.enabled || !t.forced).map((t) => t.table)).toEqual([]);
   });
 

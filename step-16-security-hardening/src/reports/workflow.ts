@@ -1,3 +1,4 @@
+import { errorText } from "../log";
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { DatabaseUnavailableError, RecoverableError, type TenantDb, type TenantScope, forTenant } from "../db/tenant";
@@ -219,7 +220,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
         error instanceof NonRetryableError || (error instanceof Error && error.message === "The sales database did not respond.")
           ? error.message
           : "A step of the report failed after several tries.";
-      console.error(`org:${params.envelope.orgId} report:${runId} failed:`, error instanceof Error ? error.message : String(error));
+      console.error(`org:${params.envelope.orgId} report:${runId} failed:`, errorText(error));
       await step.do("record failure", STEP_CONFIG, () =>
         recordEnd(params, "failed", `${reason.slice(0, 300)} Start a new report; if it fails again, ask an admin to check the server's logs.`),
       );

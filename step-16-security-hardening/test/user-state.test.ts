@@ -1,7 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
-import { DRAFT_TTL_MS, WRITE_LIMIT, WRITE_WINDOW_MS, type UserState } from "../src/state/user-state";
+import { DRAFT_TTL_MS, LIMITS, LIMIT_WINDOW_MS, type UserState } from "../src/state/user-state";
 import { tenantObjectName } from "../src/tenant/names";
 import { type TestUser, addMember, callTool, createUser, tokenFor, expectMissingScope, postTool, callConfirmed } from "./helpers";
 import { ownerSql } from "./owner-db";
@@ -134,18 +134,18 @@ describe("rate limit: 20 write calls per user per minute", () => {
     const owner = { orgId: `org-${crypto.randomUUID()}`, userId: "busy" };
     const stub = stubFor(owner.orgId, owner.userId);
     const now = Date.now();
-    const slots = await Promise.all(Array.from({ length: 25 }, () => stub.takeWriteSlot(owner, now)));
-    expect(slots.filter((s) => s.allowed)).toHaveLength(WRITE_LIMIT);
+    const slots = await Promise.all(Array.from({ length: 25 }, () => stub.takeSlot(owner, "write", now)));
+    expect(slots.filter((s) => s.allowed)).toHaveLength(LIMITS.write);
     expect(slots.find((s) => !s.allowed)).toEqual({ allowed: false, retryAfterSeconds: 60 });
     // A minute later the window has moved on.
-    expect(await stub.takeWriteSlot(owner, now + WRITE_WINDOW_MS)).toEqual({ allowed: true });
+    expect(await stub.takeSlot(owner, "write", now + LIMIT_WINDOW_MS)).toEqual({ allowed: true });
   });
 
   it("refuses the 21st simultaneous write tool call through /mcp with a recoverable error", async () => {
     const user = await createUser("Rate limited");
     const token = await tokenFor(user);
     const calls = await Promise.all(
-      Array.from({ length: WRITE_LIMIT + 1 }, (_, i) => callTool(token, "add_to_draft", { items: [{ product: `Item ${i}`, quantity: 1 }] })),
+      Array.from({ length: LIMITS.write + 1 }, (_, i) => callTool(token, "add_to_draft", { items: [{ product: `Item ${i}`, quantity: 1 }] })),
     );
     const refused = calls.filter((c) => text(c).startsWith("Rate limit reached"));
     expect(refused).toHaveLength(1);

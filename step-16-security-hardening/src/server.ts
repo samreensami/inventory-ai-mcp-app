@@ -27,6 +27,7 @@ import { registerApproveReport } from "./tools/approve-report";
 import { registerGenerateSalesReport } from "./tools/generate-sales-report";
 import { registerReportTasks } from "./tools/report-tasks";
 import { registerEventTools } from "./tools/events";
+import { guardTools } from "./tools/guard";
 
 // Every list and read result here depends on who is asking, so none of it may
 // sit in a shared cache where one company's answer could reach another.
@@ -54,6 +55,9 @@ export function createServer(): McpServer {
       },
     },
   );
+
+  // Step 16: every tool registered below is recorded and limited (src/tools/guard.ts).
+  guardTools(server);
 
   // Tools: the model decides when to call them. Every sales tool runs fixed
   // SQL inside forTenant() (src/db/tenant.ts): one transaction, one company,

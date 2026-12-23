@@ -1,5 +1,6 @@
 import type { AuthInfo, ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { CallNote } from "../audit/call";
 
 // The tenant context: WHO is calling, for WHICH company, with what rights,
 // on which tier. src/index.ts resolves it ONCE per request, before the MCP
@@ -64,6 +65,8 @@ export function toAuthInfo(
   resource: string,
   expiresAt: number | undefined,
   tenant: TenantContext,
+  /** What the audit log will say about this request (src/audit/call.ts). */
+  call: CallNote | null = null,
 ): AuthInfo {
   return {
     token: "",
@@ -71,6 +74,6 @@ export function toAuthInfo(
     scopes: tenant.scopes,
     ...(expiresAt !== undefined && { expiresAt }),
     resource: new URL(resource),
-    extra: { tenant },
+    extra: { tenant, call },
   };
 }

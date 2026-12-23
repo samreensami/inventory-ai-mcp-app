@@ -1,3 +1,4 @@
+import { errorText } from "../log";
 import { DatabaseUnavailableError, forTenant } from "../db/tenant";
 import { recheckEnvelope } from "../tenant/envelope";
 import { NO_PLACEMENT, runAsService } from "../tenant/service";
@@ -123,7 +124,7 @@ export async function handleQueueBatch(batch: MessageBatch, deadLetter: boolean)
       if (isEventMessage(message.body)) await handleEventMessage(message, deadLetter);
       else await (deadLetter ? handleDeadLetter(message) : handleImport(message));
     } catch (error) {
-      console.error(`import message ${message.id} failed:`, error instanceof Error ? error.message : String(error));
+      console.error(`import message ${message.id} failed:`, errorText(error));
       message.retry({ delaySeconds: backoff(message.attempts) });
     }
   }

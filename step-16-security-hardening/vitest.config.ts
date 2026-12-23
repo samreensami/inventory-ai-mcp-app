@@ -63,6 +63,10 @@ export default defineConfig(async () => {
     test: {
       globalSetup: ["./test/global-setup.ts"],
       setupFiles: ["./test/setup.ts"],
+      // Many tests make several real calls, and each opens database connections
+      // (about 200 ms each here). With every file running at once, the default
+      // of 5 seconds measured how busy the computer was, not the server.
+      testTimeout: 20_000,
     },
   };
 });

@@ -1,3 +1,4 @@
+import { recordAudit } from "../audit/audit";
 import { type TenantDb, findPlacement, forTenant } from "../db/tenant";
 import { loadEvent, markPublished } from "../events/outbox";
 import { failDeadBatch, stopImport } from "../imports/store";
@@ -25,6 +26,9 @@ const SERVICES = {
   /** Records why a report run ended. Never publishes one. */
   "report-recorder": { endRun, cancelRun },
 } as const;
+
+/** Actions that only read. Everything else a service does goes in the audit log. */
+const READ_ONLY: ReadonlySet<string> = new Set(["loadEvent"]);
 
 type Services = typeof SERVICES;
 export type ServiceName = keyof Services;
@@ -54,7 +58,22 @@ export async function runAsService<S extends ServiceName, A extends keyof Servic
 
   const placement = await findPlacement(orgId, requestId);
   if (!placement) return NO_PLACEMENT;
+  const scope = { orgId, databaseBinding: placement.databaseBinding, requestId };
+  const started = Date.now();
   // Who did it: the service, never the person whose request started the work.
-  console.log(`org:${orgId} request:${requestId} actor:service:${service} ${action}`);
-  return forTenant({ orgId, databaseBinding: placement.databaseBinding, requestId }, (db) => run(db, ...args));
+  // A read is only logged; a change also gets an audit record.
+  if (READ_ONLY.has(action)) console.log(`org:${orgId} request:${requestId} actor:service:${service} ${action}`);
+  const record = (outcome: "ok" | "error") =>
+    READ_ONLY.has(action)
+      ? undefined
+      : recordAudit(scope, { actorKind: "service", actorId: service, app: null, action, outcome, durationMs: Date.now() - started });
+  let result: Result<Services[S][A]>;
+  try {
+    result = await forTenant(scope, (db) => run(db, ...args));
+  } catch (error) {
+    await record("error");
+    throw error;
+  }
+  await record("ok");
+  return result;
 }

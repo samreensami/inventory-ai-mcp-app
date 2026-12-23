@@ -1,3 +1,4 @@
+import { errorText } from "../log";
 import { CLIENT_CAPABILITIES_META_KEY, type McpServer, type ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
@@ -110,7 +111,7 @@ export function registerGenerateSalesReport(server: McpServer): void {
         // With Tasks, a long period waits in the Workflow for the user's answer.
         await startRun({ v: 1, envelope: { ...envelopeFor(tenant) }, runId, needsConfirmation: asTask && long });
       } catch (error) {
-        console.error(`org:${tenant.orgId} request:${tenant.requestId} report:${runId} start failed:`, error instanceof Error ? error.message : String(error));
+        console.error(`org:${tenant.orgId} request:${tenant.requestId} report:${runId} start failed:`, errorText(error));
         await forTenant(tenant, (db) => endRun(db, runId, "failed", "The report job could not be started.")).catch(() => {});
         return toolError("No report was started: the report job could not be started. Try the same call again in a moment.");
       }

@@ -1,3 +1,4 @@
+import { errorText } from "../log";
 import type pg from "pg";
 import type { TenantContext, Tier } from "../tenant/context";
 import { DATABASE_BINDING_PATTERN, SHARED_BINDING, hasDatabaseBinding, withConnection } from "./client";
@@ -86,7 +87,7 @@ async function inCompanyTransaction<T>(binding: string, orgId: string, work: (cl
 
 /** Logs a database failure: the company, the request and the message only. pg puts row values in error.detail, and rows never go in logs (book lesson 19.10). */
 function logDatabaseError(orgId: string, requestId: string | undefined, error: unknown): void {
-  console.error(`org:${orgId} request:${requestId ?? "-"} database error:`, error instanceof Error ? error.message : String(error));
+  console.error(`org:${orgId} request:${requestId ?? "-"} database error:`, errorText(error));
 }
 
 /**
