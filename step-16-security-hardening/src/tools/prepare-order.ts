@@ -7,6 +7,7 @@ import { MAX_CHOICES, orderChoices } from "../sales/order-form";
 import { fitsBudget } from "../widgets/payload";
 import { ORDER_FORM } from "../widgets/resources";
 import { readFailure, toolError } from "./errors";
+import { DATA_NOTICE, asData, dataNotice, plainLine } from "./text";
 
 // prepare_order opens the OrderForm widget. It only READS: the company's
 // customers and products to pick from, plus the draft the model filled in
@@ -14,17 +15,13 @@ import { readFailure, toolError } from "./errors";
 // clicks Place order, and the widget then calls create_order through the host,
 // with the user's own token, so that write is checked like any other.
 
-const draftItemSchema = z.object({
-  product: z.string().trim().min(1).max(200).describe("A product the user named, as they said it."),
+const draftItemSchema = z.strictObject({
+  product: plainLine(200).describe("A product the user named, as they said it."),
   quantity: z.number().int().min(1).max(10_000).describe("How many units, 1 to 10,000."),
 });
 
 const inputSchema = z.strictObject({
-  customer: z
-    .string()
-    .trim()
-    .min(1)
-    .max(200)
+  customer: plainLine(200)
     .optional()
     .describe("The customer the user named, if any: their name or email. The user can change it in the form."),
   order_date: z.iso.date().optional().describe("The order's date, YYYY-MM-DD, if the user gave one. Leave it out for today."),
@@ -45,6 +42,7 @@ const outputSchema = z.object({
     items: z.array(draftItemSchema),
   }),
   can_create: z.boolean(),
+  data_notice: dataNotice,
 });
 
 /** Registers the prepare_order tool on one request's server. */
@@ -87,6 +85,7 @@ export function registerPrepareOrder(server: McpServer): void {
         ...choices,
         draft: { customer: customer ?? null, order_date: order_date ?? null, items: items ?? [] },
         can_create: canCreate,
+        data_notice: DATA_NOTICE,
       };
       if (!fitsBudget(result)) {
         return toolError("The customer and product lists are too large to send. Ask the user to name the customer and products, then use create_order.");
@@ -116,10 +115,12 @@ export function registerPrepareOrder(server: McpServer): void {
         "Opened an order form for the user to check and complete. Nothing has been saved: the order is placed only when " +
           "the user clicks Place order, or when you call create_order after the user confirms every detail.",
         canCreate ? "" : "This connection can't create orders yet (no sales:write permission), so the form can only be viewed. Once the user has confirmed every detail, call create_order: the app then asks them for that permission.",
-        "Draft so far:",
-        ...draftLines,
-        `Customers${more(choices.truncated.customers)}: ${choices.customers.map((c) => `${c.name} <${c.email}>`).join("; ")}`,
-        `Products${more(choices.truncated.products)}: ${choices.products.map((p) => `${p.name} (${p.list_price})`).join("; ")}`,
+        "The draft so far, and the names to choose from:",
+        asData([
+          ...draftLines,
+          `Customers${more(choices.truncated.customers)}: ${choices.customers.map((c) => `${c.name} <${c.email}>`).join("; ")}`,
+          `Products${more(choices.truncated.products)}: ${choices.products.map((p) => `${p.name} (${p.list_price})`).join("; ")}`,
+        ]),
       ].filter((line) => line !== "");
       return { content: [{ type: "text", text: text.join("\n") }], structuredContent: result };
     },

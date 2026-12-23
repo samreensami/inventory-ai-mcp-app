@@ -5,6 +5,7 @@ import { requireTenant } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { listOrders } from "../sales/orders";
 import { readFailure, toolError } from "./errors";
+import { DATA_NOTICE, asData, dataNotice, plainLine } from "./text";
 import { fitsBudget } from "../widgets/payload";
 import { ORDERS_TABLE } from "../widgets/resources";
 
@@ -13,18 +14,10 @@ const DEFAULT_PAGE = 20;
 const inputSchema = z.strictObject({
   from: z.iso.date().optional().describe("First order date to include, as YYYY-MM-DD."),
   to: z.iso.date().optional().describe("Last order date to include, as YYYY-MM-DD."),
-  customer: z
-    .string()
-    .trim()
-    .min(1)
-    .max(200)
+  customer: plainLine(200)
     .optional()
     .describe("Only this customer's orders: the customer's exact name or email (case doesn't matter)."),
-  product: z
-    .string()
-    .trim()
-    .min(1)
-    .max(200)
+  product: plainLine(200)
     .optional()
     .describe("Only orders that include this product: its exact name (case doesn't matter)."),
   page_size: z
@@ -36,7 +29,9 @@ const inputSchema = z.strictObject({
     .describe(`Orders per page, 1 to 50. Default ${DEFAULT_PAGE}.`),
   cursor: z
     .string()
-    .max(600)
+    .min(1)
+    .max(200)
+    .regex(/^[A-Za-z0-9_-]+$/, "Pass next_cursor exactly as the previous page returned it.")
     .optional()
     .describe("next_cursor from the previous page, with the same filters. Leave it out for the first page."),
 });
@@ -54,6 +49,7 @@ const outputSchema = z.object({
   orders: z.array(orderSchema),
   next_cursor: z.string().nullable(),
   matching: z.object({ orders: z.number().int(), revenue: z.number() }),
+  data_notice: dataNotice,
 });
 
 /**
@@ -123,8 +119,8 @@ export function registerListOrders(server: McpServer): void {
           ? "\nThis is the last page."
           : "";
       return {
-        content: [{ type: "text", text: [header, ...lines].join("\n") + more }],
-        structuredContent: { ...page },
+        content: [{ type: "text", text: (shown ? `${header}\n${asData(lines)}` : header) + more }],
+        structuredContent: { ...page, data_notice: DATA_NOTICE },
       };
     },
   );

@@ -12,6 +12,7 @@ import type { Draft } from "../state/user-state";
 import { hasScope, requireTenant } from "../tenant/context";
 import { itemSchema, latestAllowedDate, orderOutputSchema, todayUtc } from "./create-order";
 import { missingScope, toolError } from "./errors";
+import { DATA_NOTICE, asData, dataNotice, plainLine } from "./text";
 
 // Step 11: a draft order the user builds over several messages, kept in their
 // own UserState Durable Object (src/state/user-state.ts), then saved in Neon
@@ -26,7 +27,7 @@ const draftSchema = z.object({
   uncertain: z.boolean(),
 });
 
-const draftOutputSchema = z.object({ draft: draftSchema.nullable() });
+const draftOutputSchema = z.object({ draft: draftSchema.nullable(), data_notice: dataNotice });
 
 /** Couldn't reach the user's state: say so plainly, nothing was changed. */
 const STATE_DOWN = "The draft store did not respond, so nothing was changed. Try the same call again in a moment.";
@@ -35,8 +36,8 @@ function describeDraft(draft: Draft | null): string {
   if (!draft) return "There is no draft order.";
   const lines = draft.items.map((i) => `- ${i.product}: ${i.quantity}`);
   return [
-    `Draft order for ${draft.customer ?? "(no customer yet)"}, dated ${draft.order_date ?? "today (when submitted)"}:`,
-    ...(lines.length ? lines : ["- (no products yet)"]),
+    `Draft order, dated ${draft.order_date ?? "today (when submitted)"}:`,
+    asData([`Customer: ${draft.customer ?? "(no customer yet)"}`, ...(lines.length ? lines : ["- (no products yet)"])]),
     ...(draft.uncertain ? ["Warning: the last submit may have saved this order. Check list_orders before submitting again."] : []),
   ].join("\n");
 }
@@ -53,7 +54,7 @@ export function registerDraftTools(server: McpServer): void {
         "quantity added to it. Each user has one draft at a time, kept for 24 hours after its last change. " +
         "Call submit_draft when the user confirms the draft, view_draft to show it, clear_draft to start over.",
       inputSchema: z.strictObject({
-        customer: z.string().trim().min(1).max(200).optional()
+        customer: plainLine(200).optional()
           .describe("The customer's exact name or email. Leave it out to keep the draft's customer."),
         order_date: z.iso.date().optional().describe("The order's date, YYYY-MM-DD. Leave it out for today."),
         items: z.array(itemSchema).max(50).default([])
@@ -88,7 +89,7 @@ export function registerDraftTools(server: McpServer): void {
         return toolError(STATE_DOWN);
       }
       if (!result.ok) return toolError(result.reason);
-      return { content: [{ type: "text", text: describeDraft(result.draft) }], structuredContent: { draft: result.draft } };
+      return { content: [{ type: "text", text: describeDraft(result.draft) }], structuredContent: { draft: result.draft, data_notice: DATA_NOTICE } };
     },
   );
 
@@ -109,7 +110,7 @@ export function registerDraftTools(server: McpServer): void {
       } catch {
         return toolError("The draft store did not respond. Try the same call again in a moment.");
       }
-      return { content: [{ type: "text", text: describeDraft(draft) }], structuredContent: { draft } };
+      return { content: [{ type: "text", text: describeDraft(draft) }], structuredContent: { draft, ...(draft && { data_notice: DATA_NOTICE }) } };
     },
   );
 
@@ -224,7 +225,7 @@ export function registerDraftTools(server: McpServer): void {
           const order = orderOutputSchema.parse(JSON.parse(begun.order_json));
           return {
             content: [{ type: "text", text: `This draft was already submitted as order ${order.order_no}; no new order was saved.` }],
-            structuredContent: { ...order, draft_id: begun.draft_id, already_submitted: true },
+            structuredContent: { ...order, draft_id: begun.draft_id, already_submitted: true, data_notice: DATA_NOTICE },
           };
         }
         case "ready":
@@ -275,8 +276,8 @@ export function registerDraftTools(server: McpServer): void {
         );
       }
       return {
-        content: [{ type: "text", text: `Submitted the draft as order ${order.order_no} for ${order.customer} on ${order.order_date}, total ${order.total}. The draft is cleared.` }],
-        structuredContent: { ...order, draft_id: draft.draft_id, already_submitted: false },
+        content: [{ type: "text", text: `Submitted the draft as order ${order.order_no} on ${order.order_date}, total ${order.total}. The draft is cleared.\n${asData([`Customer: ${order.customer}`])}` }],
+        structuredContent: { ...order, draft_id: draft.draft_id, already_submitted: false, data_notice: DATA_NOTICE },
       };
     },
   );

@@ -58,7 +58,8 @@ export async function listCompanyMembers(db: D1Database, orgId: string): Promise
     .all<{ userId: string; name: string; email: string; role: string; createdAt: string | number }>();
   return results.map((r) => ({
     userId: r.userId,
-    name: r.name,
+    // People choose their own name at sign-up, and nothing there limits its length.
+    name: r.name.slice(0, 200),
     email: r.email,
     role: toRole(r.role),
     joinedAt: new Date(r.createdAt).toISOString(),

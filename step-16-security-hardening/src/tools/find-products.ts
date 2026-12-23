@@ -6,13 +6,10 @@ import { embedderFor } from "../search/embed";
 import { MAX_PRODUCTS, searchProducts } from "../search/products";
 import { requireTenant } from "../tenant/context";
 import { readFailure, toolError } from "./errors";
+import { DATA_NOTICE, asData, dataNotice, plainLine } from "./text";
 
 const inputSchema = z.strictObject({
-  query: z
-    .string()
-    .trim()
-    .min(3)
-    .max(300)
+  query: plainLine(300, 3)
     .describe('What the user is looking for, in their own words, e.g. "something for deep frying" or "lentils that cook fast".'),
   limit: z.number().int().min(1).max(MAX_PRODUCTS).optional().describe(`How many products at most, 1 to ${MAX_PRODUCTS}. Default ${MAX_PRODUCTS}.`),
 });
@@ -31,6 +28,7 @@ const outputSchema = z.object({
   message: z.string().nullable(),
   model: z.string(),
   threshold: z.number(),
+  data_notice: dataNotice,
 });
 
 /** Registers the read-only find_products tool on one request's server. */
@@ -78,9 +76,9 @@ export function registerFindProducts(server: McpServer): void {
         ? `Abstained: ${result.message}`
         : [
             `${result.products.length} product(s), closest first:`,
-            ...result.products.map((p) => `- ${p.name} (${p.category}, list price ${p.list_price}, similarity ${p.similarity}): ${p.description}`),
+            asData(result.products.map((p) => `- ${p.name} (${p.category}, list price ${p.list_price}, similarity ${p.similarity}): ${p.description}`)),
           ].join("\n");
-      return { content: [{ type: "text", text }], structuredContent: { ...result } };
+      return { content: [{ type: "text", text }], structuredContent: { ...result, data_notice: DATA_NOTICE } };
     },
   );
 }

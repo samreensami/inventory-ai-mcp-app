@@ -16,6 +16,7 @@
 import { AWAITING_CONFIRMATION, CANCELLED_STEP, CONFIRM_OVER_DAYS } from "./message";
 import { engineStatus } from "./runner";
 import { ENDED, type RunRow } from "./store";
+import { DATA_NOTICE, asData } from "../tools/text";
 
 export const TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
 
@@ -97,15 +98,18 @@ export function reportResult(row: RunRow) {
   const text = [
     `Report ${row.run_id} (${row.period_from} to ${row.period_to}, end not included): ${report.orders} orders, revenue ${money(report.revenue)}.`,
     best ? `Best month: ${best.month} (${money(best.revenue)}).` : "",
-    report.top_products[0] ? `Top product: ${report.top_products[0].product}.` : "",
-    report.top_customers[0] ? `Top customer: ${report.top_customers[0].customer}.` : "",
     publication,
   ]
     .filter(Boolean)
     .join(" ");
+  const names = [
+    ...(report.top_products[0] ? [`Top product: ${report.top_products[0].product}`] : []),
+    ...(report.top_customers[0] ? [`Top customer: ${report.top_customers[0].customer}`] : []),
+  ];
   return {
-    content: [{ type: "text", text }],
+    content: [{ type: "text", text: names.length ? `${text}\n${asData(names)}` : text }],
     structuredContent: {
+      data_notice: DATA_NOTICE,
       run_id: row.run_id,
       status: row.status,
       current_step: row.current_step,

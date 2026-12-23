@@ -37,7 +37,9 @@ export const FORM_KEY = "confirm";
 /** Add this to the input schema of every tool that calls confirm(). */
 export const confirmationToken = z
   .string()
+  .min(1)
   .max(4000)
+  .regex(/^[A-Za-z0-9._-]+$/, "Send the confirmation_token exactly as it was returned.")
   .optional()
   .describe(
     "Leave this out of the first call. Only if that call answered with a confirmation_token: show the user its summary, and " +

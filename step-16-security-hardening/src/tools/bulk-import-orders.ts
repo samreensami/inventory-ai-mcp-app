@@ -11,6 +11,7 @@ import { checkWriteLimit } from "../state/client";
 import { hasScope, requireTenant } from "../tenant/context";
 import { envelopeFor } from "../tenant/names";
 import { missingScope, toolError } from "./errors";
+import { NO_HIDDEN_TEXT, hasHiddenText } from "./text";
 
 // Step 12: starts a background import. It checks the CSV's shape, records the
 // import in Neon, puts the rows on the queue in batches of 50 and answers
@@ -22,6 +23,7 @@ const inputSchema = z.strictObject({
     .string()
     .min(1)
     .max(MAX_CSV_CHARS)
+    .refine((text) => !hasHiddenText(text), NO_HIDDEN_TEXT)
     .describe(
       `The orders as CSV text: first the header "${CSV_COLUMNS.join(",")}", then one order per line, for example ` +
         `"2026-03-31,Alpha Traders,Rice 5kg,12". order_date is YYYY-MM-DD; customer is the customer's exact name or email; ` +

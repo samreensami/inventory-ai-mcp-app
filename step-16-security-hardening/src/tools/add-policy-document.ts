@@ -10,6 +10,7 @@ import { MAX_DOCUMENT_LENGTH, MAX_RULES, splitPolicy } from "../search/split";
 import { replacePolicyDocument } from "../search/store";
 import { hasScope, requireTenant } from "../tenant/context";
 import { RETRY_READ, forbidden, missingScope, toolError } from "./errors";
+import { DATA_NOTICE, NO_HIDDEN_TEXT, dataNotice, hasHiddenText } from "./text";
 
 // Only the document itself: which company it belongs to comes from the
 // tenant context. The length limit here is a little above the splitter's, so
@@ -24,7 +25,9 @@ const inputSchema = z.strictObject({
   text: z
     .string()
     .min(1)
+    // A little over the real limit, so splitPolicy() can refuse with a message that says what to do.
     .max(MAX_DOCUMENT_LENGTH + 1000)
+    .refine((text) => !hasHiddenText(text), NO_HIDDEN_TEXT)
     .describe(
       'The whole document: a title line such as "# Discounts", then one numbered rule per line ("1. ...", "2. ..."). ' +
         `At most ${MAX_RULES} rules and ${MAX_DOCUMENT_LENGTH} characters. Lines that aren't numbered rules are kept out of search.`,
@@ -38,6 +41,7 @@ const outputSchema = z.object({
   version: z.number().int().describe("1 for a new document; one more each time it is replaced."),
   passages: z.array(z.object({ line: z.number().int(), content: z.string() })),
   model: z.string(),
+  data_notice: dataNotice,
 });
 
 /** Registers the admin-only add_policy_document tool on one request's server. */
@@ -127,11 +131,11 @@ export function registerAddPolicyDocument(server: McpServer): void {
           {
             type: "text",
             text:
-              `Saved "${doc.title}" as ${document_id}, version ${version}, with ${doc.passages.length} rule(s) on lines ` +
+              `Saved ${quote(doc.title)} as ${document_id}, version ${version}, with ${doc.passages.length} rule(s) on lines ` +
               `${doc.passages.map((p) => p.line).join(", ")}. search_sales_policy can find them now.`,
           },
         ],
-        structuredContent: { document_id, title: doc.title, version, passages: doc.passages, model: embedder.model },
+        structuredContent: { document_id, title: doc.title, version, passages: doc.passages, model: embedder.model, data_notice: DATA_NOTICE },
       };
     },
   );

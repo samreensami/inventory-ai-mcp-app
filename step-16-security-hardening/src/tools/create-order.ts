@@ -9,6 +9,7 @@ import { recordOrderEvents } from "../events/outbox";
 import { publishAfterCommit } from "../events/publish";
 import { envelopeFor } from "../tenant/names";
 import { missingScope, toolError } from "./errors";
+import { DATA_NOTICE, asData, dataNotice, plainLine } from "./text";
 
 /** Today in UTC, worked out in code rather than with current_date in SQL. */
 export function todayUtc(): string {
@@ -20,17 +21,13 @@ export function latestAllowedDate(): string {
   return new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-export const itemSchema = z.object({
-  product: z.string().trim().min(1).max(200).describe("The product's exact name, as list_orders or get_sales_summary show it."),
+export const itemSchema = z.strictObject({
+  product: plainLine(200).describe("The product's exact name, as list_orders or get_sales_summary show it."),
   quantity: z.number().int().min(1).max(10_000).describe("How many units, 1 to 10,000."),
 });
 
 const inputSchema = z.strictObject({
-  customer: z
-    .string()
-    .trim()
-    .min(1)
-    .max(200)
+  customer: plainLine(200)
     .describe("The customer's exact name or email. Use the email if two customers share a name."),
   order_date: z.iso
     .date()
@@ -61,6 +58,7 @@ export const orderOutputSchema = z.object({
     }),
   ),
   total: z.number(),
+  data_notice: dataNotice,
 });
 
 /** Registers the create_order tool on one request's server. */
@@ -134,10 +132,10 @@ export function registerCreateOrder(server: McpServer): void {
         content: [
           {
             type: "text",
-            text: `Created order ${order.order_no} for ${order.customer} on ${order.order_date}, total ${order.total}:\n${lines.join("\n")}`,
+            text: `Created order ${order.order_no} on ${order.order_date}, total ${order.total}:\n${asData([`Customer: ${order.customer}`, ...lines])}`,
           },
         ],
-        structuredContent: { ...order },
+        structuredContent: { ...order, data_notice: DATA_NOTICE },
       };
     },
   );

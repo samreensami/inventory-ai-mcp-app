@@ -1,9 +1,10 @@
-import { DatabaseUnavailableError, findPlacement, forTenant } from "../db/tenant";
+import { DatabaseUnavailableError, forTenant } from "../db/tenant";
 import { recheckEnvelope } from "../tenant/envelope";
+import { NO_PLACEMENT, runAsService } from "../tenant/service";
 import { type ImportMessage, importMessageSchema } from "./message";
 import { handleEventMessage } from "../events/consumer";
 import { isEventMessage } from "../events/message";
-import { type BatchOutcome, failDeadBatch, processBatch, stopImport } from "./store";
+import { type BatchOutcome, processBatch } from "./store";
 
 // Step 12: the queue consumers, run by queue() in src/index.ts, in the same
 // Worker that serves /mcp.
@@ -15,8 +16,9 @@ import { type BatchOutcome, failDeadBatch, processBatch, stopImport } from "./st
 //          or a message that can never succeed (malformed, unknown import).
 //          Retrying those would only push them to the dead-letter queue.
 //
-// Like src/index.ts, this is where a tenant is resolved (from the message's
-// envelope, re-checked now), so it may look up placements itself.
+// Orders are written for the PERSON who started the import, whose rights are
+// re-checked per message. Recording why rows were NOT written is done as the
+// "import-cleanup" service, which can't write an order (src/tenant/service.ts).
 
 /** Who may import orders: every member, as for create_order. Re-checked per message. */
 const MAY_IMPORT = ["admin", "member"] as const;
@@ -58,13 +60,11 @@ async function handleImport(message: Message): Promise<void> {
     // Removed or demoted: write no order, but stop the import and record why,
     // in the company's own database, so the user can see what happened.
     try {
-      const placement = await findPlacement(msg.envelope.orgId, msg.envelope.requestId);
-      if (!placement) {
+      const outcome = await runAsService("import-cleanup", "stopImport", msg.envelope, work, `${check.detail} (${check.reason})`);
+      if (outcome === NO_PLACEMENT) {
         log(msg, "refused and company has no placement; message dropped");
         return message.ack();
       }
-      const scope = { orgId: msg.envelope.orgId, databaseBinding: placement.databaseBinding, requestId: msg.envelope.requestId };
-      const outcome = await forTenant(scope, (db) => stopImport(db, work, `${check.detail} (${check.reason})`));
       log(msg, `stopped: ${check.reason}; ${describe(outcome)}`);
       return message.ack();
     } catch (error) {
@@ -94,17 +94,15 @@ async function handleDeadLetter(message: Message): Promise<void> {
   const msg = parsed.data;
   const work = { importId: msg.importId, userId: msg.envelope.userId, rows: msg.rows };
   try {
-    // Only marks rows failed, writes no order, so it needs the placement but not
-    // the user's current role. lockImport still checks the import belongs to
+    // Only marks rows failed and writes no order, so it runs as a service, with
+    // no need of the user's current role. lockImport still checks the import belongs to
     // this company and was started by this user.
-    const placement = await findPlacement(msg.envelope.orgId, msg.envelope.requestId);
-    if (!placement) {
+    // The main queue's tries (max_retries 3, so 4) are not in this message's attempts; say "several".
+    const outcome = await runAsService("import-cleanup", "failDeadBatch", msg.envelope, work, 4);
+    if (outcome === NO_PLACEMENT) {
       log(msg, "dead letter for a company with no placement; dropped");
       return message.ack();
     }
-    const scope = { orgId: msg.envelope.orgId, databaseBinding: placement.databaseBinding, requestId: msg.envelope.requestId };
-    // The main queue's tries (max_retries 3, so 4) are not in this message's attempts; say "several".
-    const outcome = await forTenant(scope, (db) => failDeadBatch(db, work, 4));
     log(msg, `dead letter: ${describe(outcome)}`);
     message.ack();
   } catch (error) {

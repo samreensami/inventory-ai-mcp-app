@@ -3,10 +3,12 @@ import { z } from "zod";
 import { listMyCompanies } from "../company/members";
 import { requireTenant } from "../tenant/context";
 import { RETRY_READ, toolError } from "./errors";
+import { DATA_NOTICE, asData, dataNotice } from "./text";
 
 const inputSchema = z.strictObject({});
 const outputSchema = z.object({
   companies: z.array(z.object({ name: z.string(), role: z.enum(["admin", "member"]), current: z.boolean() })),
+  data_notice: dataNotice,
 });
 
 // The same words everywhere: there is no tool that switches companies (TENANCY.md section 8).
@@ -39,8 +41,8 @@ export function registerListMyCompanies(server: McpServer): void {
       }
       const lines = companies.map((c) => `- ${c.name} (${c.role})${c.current ? " ← this connection" : ""}`);
       return {
-        content: [{ type: "text", text: `You belong to ${companies.length} company(ies):\n${lines.join("\n")}\n\n${HOW_TO_SWITCH}` }],
-        structuredContent: { companies },
+        content: [{ type: "text", text: `You belong to ${companies.length} company(ies):\n${asData(lines)}\n\n${HOW_TO_SWITCH}` }],
+        structuredContent: { companies, data_notice: DATA_NOTICE },
       };
     },
   );

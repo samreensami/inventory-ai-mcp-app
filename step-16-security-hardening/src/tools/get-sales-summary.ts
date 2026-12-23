@@ -6,6 +6,7 @@ import { forTenant } from "../db/tenant";
 import { resultRowSchema } from "../sales/questions";
 import { GROUP_BY, salesSummary } from "../sales/summary";
 import { NO_DATA_HINT, readFailure, toolError } from "./errors";
+import { DATA_NOTICE, asData, dataNotice } from "./text";
 import { SALES_CHART } from "../widgets/resources";
 
 const inputSchema = z.strictObject({
@@ -30,6 +31,7 @@ const outputSchema = z.object({
   totals: z.object({ orders: z.number().int(), revenue: z.number(), average_order_value: z.number() }),
   rows: z.array(resultRowSchema),
   truncated: z.boolean(),
+  data_notice: dataNotice,
 });
 
 /**
@@ -91,8 +93,8 @@ export function registerGetSalesSummary(server: McpServer): void {
       const body = summary.rows.map((row) => `- ${Object.values(row).join(" | ")}`);
       const cut = summary.truncated ? `\nOnly the first ${summary.rows.length} ${group_by} groups are shown; raise limit or narrow the dates for more.` : "";
       return {
-        content: [{ type: "text", text: [header, columns, ...body].join("\n") + cut }],
-        structuredContent: { ...summary },
+        content: [{ type: "text", text: [header, columns, asData(body)].join("\n") + cut }],
+        structuredContent: { ...summary, data_notice: DATA_NOTICE },
       };
     },
   );

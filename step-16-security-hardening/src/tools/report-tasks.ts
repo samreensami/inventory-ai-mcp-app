@@ -31,7 +31,7 @@ function requireWriteScope(tenant: TenantContext): void {
   );
 }
 
-const taskIdParams = z.object({ taskId: z.string().max(100) });
+const taskIdParams = z.object({ taskId: z.string().min(1).max(100) });
 
 
 /** The caller's own run, or the "not found" error. */

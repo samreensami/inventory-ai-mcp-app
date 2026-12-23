@@ -37,7 +37,7 @@ export async function listMyCompanies(ctx: Pick<TenantContext, "userId" | "orgId
   const companies = await Promise.all(
     memberships.map(async (m) => {
       const org = await db.findOne<{ name: string }>({ model: "organization", where: [{ field: "id", value: m.orgId }] });
-      return { name: org?.name ?? "(unnamed company)", role: m.role, current: m.orgId === ctx.orgId };
+      return { name: org?.name.slice(0, 200) ?? "(unnamed company)", role: m.role, current: m.orgId === ctx.orgId };
     }),
   );
   return companies.sort((a, b) => Number(b.current) - Number(a.current) || a.name.localeCompare(b.name));

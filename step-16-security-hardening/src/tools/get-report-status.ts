@@ -5,6 +5,7 @@ import { engineStatus } from "../reports/runner";
 import { ENDED, RUN_STATUSES, type RunRow, findRun, latestRuns } from "../reports/store";
 import { requireTenant } from "../tenant/context";
 import { readFailure, toolError } from "./errors";
+import { DATA_NOTICE, asData, dataNotice } from "./text";
 
 // Step 13: where a sales report run is: its status, the step it is on, why it
 // stopped (with what to do next), and a short summary once the report exists.
@@ -41,6 +42,7 @@ const runSchema = z.object({
 const outputSchema = z.object({
   run: runSchema.extend({ report: reportSchema.nullable() }).optional(),
   runs: z.array(runSchema).optional(),
+  data_notice: dataNotice,
 });
 
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -103,9 +105,10 @@ function summary(report: NonNullable<ReturnType<typeof toReport>>): string {
   const best = [...report.by_month].sort((a, b) => b.revenue - a.revenue)[0];
   const parts = [`${report.orders} orders, revenue ${money(report.revenue)}.`];
   if (best) parts.push(`Best month: ${best.month} (${money(best.revenue)}).`);
-  if (report.top_products[0]) parts.push(`Top product: ${report.top_products[0].product} (${money(report.top_products[0].revenue)}).`);
-  if (report.top_customers[0]) parts.push(`Top customer: ${report.top_customers[0].customer} (${money(report.top_customers[0].revenue)}).`);
-  return parts.join(" ");
+  const names: string[] = [];
+  if (report.top_products[0]) names.push(`Top product: ${report.top_products[0].product} (${money(report.top_products[0].revenue)}).`);
+  if (report.top_customers[0]) names.push(`Top customer: ${report.top_customers[0].customer} (${money(report.top_customers[0].revenue)}).`);
+  return parts.join(" ") + (names.length ? `\n${asData(names)}` : "");
 }
 
 export function registerGetReportStatus(server: McpServer): void {
@@ -147,7 +150,7 @@ export function registerGetReportStatus(server: McpServer): void {
         if (run.error) parts.push(`Reason: ${run.error}`);
         if (report) parts.push(summary(report));
         parts.push(`Next: ${run.next_action}`);
-        return { content: [{ type: "text", text: parts.join("\n") }], structuredContent: { run: { ...run, report } } };
+        return { content: [{ type: "text", text: parts.join("\n") }], structuredContent: { run: { ...run, report }, data_notice: DATA_NOTICE } };
       } catch (error) {
         return readFailure(error, "check the report");
       }

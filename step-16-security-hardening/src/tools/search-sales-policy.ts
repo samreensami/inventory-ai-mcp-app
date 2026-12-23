@@ -6,13 +6,10 @@ import { embedderFor } from "../search/embed";
 import { TOP_K, searchPolicies } from "../search/policies";
 import { requireTenant } from "../tenant/context";
 import { readFailure, toolError } from "./errors";
+import { DATA_NOTICE, asData, dataNotice, plainLine } from "./text";
 
 const inputSchema = z.strictObject({
-  question: z
-    .string()
-    .trim()
-    .min(3)
-    .max(500)
+  question: plainLine(500, 3)
     .describe("The user's question about a sales policy, in their own words, e.g. \"can I give a new customer 15% off?\""),
 });
 
@@ -30,6 +27,7 @@ const outputSchema = z.object({
   message: z.string().nullable(),
   model: z.string(),
   threshold: z.number(),
+  data_notice: dataNotice,
 });
 
 /** Registers the read-only search_sales_policy tool on one request's server. */
@@ -79,9 +77,9 @@ export function registerSearchSalesPolicy(server: McpServer): void {
         ? `Abstained: ${result.message}`
         : [
             `${result.passages.length} matching rule(s), closest first. Cite each one you use as "document, line N".`,
-            ...result.passages.map((p) => `- ${p.document_id}, line ${p.line} (${p.title}, similarity ${p.similarity}): ${p.content}`),
+            asData(result.passages.map((p) => `- ${p.document_id}, line ${p.line} (${p.title}, similarity ${p.similarity}): ${p.content}`)),
           ].join("\n");
-      return { content: [{ type: "text", text }], structuredContent: { ...result } };
+      return { content: [{ type: "text", text }], structuredContent: { ...result, data_notice: DATA_NOTICE } };
     },
   );
 }

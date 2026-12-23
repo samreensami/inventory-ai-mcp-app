@@ -1,7 +1,8 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import { DatabaseUnavailableError, RecoverableError, type TenantDb, type TenantScope, findPlacement, forTenant } from "../db/tenant";
+import { DatabaseUnavailableError, RecoverableError, type TenantDb, type TenantScope, forTenant } from "../db/tenant";
 import { recheckEnvelope } from "../tenant/envelope";
+import { NO_PLACEMENT, runAsService } from "../tenant/service";
 import {
   APPROVAL_EVENT,
   APPROVAL_TIMEOUT,
@@ -15,7 +16,7 @@ import {
   confirmationPayloadSchema,
   reportParamsSchema,
 } from "./message";
-import { type PageCursor, type PageRef, cancelRun, endRun, publishReport, readOrdersPage, saveReport, setStep } from "./store";
+import { type PageCursor, type PageRef, publishReport, readOrdersPage, saveReport, setStep } from "./store";
 
 // Step 13: the generate_sales_report Workflow. One durable job, in fixed,
 // named steps:
@@ -73,24 +74,19 @@ async function tenantFor(envelope: ReportParams["envelope"], roles: readonly ("a
   throw new NonRetryableError(`The report can't run: ${check.detail}`);
 }
 
-/** The company's database scope WITHOUT a rights check: only for recording why a run ended. */
-async function scopeFor(params: ReportParams): Promise<TenantScope | null> {
-  const placement = await findPlacement(params.envelope.orgId, params.envelope.requestId);
-  return placement ? { orgId: params.envelope.orgId, databaseBinding: placement.databaseBinding, requestId: params.envelope.requestId } : null;
-}
+// Recording why a run ended is nobody's action: the person may just have been
+// removed. The "report-recorder" service does it, and it can't publish.
 
 /** Ends the run with a reason, in the company's own database. Safe to run twice. */
 async function recordEnd(params: ReportParams, status: "refused" | "expired" | "failed", reason: string): Promise<void> {
-  const scope = await scopeFor(params);
-  if (!scope) return log(params, `ended (${status}) but the company has no placement; nothing recorded`);
-  await forTenant(scope, (db) => endRun(db, params.runId, status, reason));
+  const done = await runAsService("report-recorder", "endRun", params.envelope, params.runId, status, reason);
+  if (done === NO_PLACEMENT) log(params, `ended (${status}) but the company has no placement; nothing recorded`);
 }
 
 /** Step 14: cancels the run with a reason, in the company's own database. Safe to run twice. */
 async function recordCancel(params: ReportParams, reason: string): Promise<void> {
-  const scope = await scopeFor(params);
-  if (!scope) return log(params, "cancelled but the company has no placement; nothing recorded");
-  await forTenant(scope, (db) => cancelRun(db, params.runId, reason));
+  const done = await runAsService("report-recorder", "cancelRun", params.envelope, params.runId, reason);
+  if (done === NO_PLACEMENT) log(params, "cancelled but the company has no placement; nothing recorded");
 }
 
 /** Runs store code, turning "no such run" into an error the engine won't retry. */

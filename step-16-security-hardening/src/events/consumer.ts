@@ -1,15 +1,17 @@
 import { env } from "cloudflare:workers";
-import { listCompanyMembers } from "../auth/memberships";
-import { DatabaseUnavailableError, findPlacement, forTenant } from "../db/tenant";
+import { findRole, listCompanyMembers } from "../auth/memberships";
+import { DatabaseUnavailableError } from "../db/tenant";
 import { ownerOf, userStateFor } from "../state/client";
 import { type EventMessage, eventMessageSchema } from "./message";
-import { loadEvent, markPublished } from "./outbox";
+import { NO_PLACEMENT, runAsService } from "../tenant/service";
 import type { ThresholdReached } from "./types";
-import { type Resolver, deliverWebhook, resolveWithDoh } from "./webhook";
+import { NO_LONGER_ALLOWED, type Resolver, deliverWebhook, resolveWithDoh } from "./webhook";
 
 // Step 15: the event consumer, run by queue() in src/index.ts for messages of
-// kind "event-publish". Like the import consumer, it resolves the tenant from
-// the message's envelope, so it may look up placements itself.
+// kind "event-publish". Nobody is behind a delivery: the person who placed the
+// order didn't ask for it, and may be gone. So it reads and marks the event as
+// the "event-delivery" service (src/tenant/service.ts), and each RECIPIENT's
+// own rights are what counts.
 //
 // For one event:
 //   1. read it from the outbox, in the company's own database (a message
@@ -18,7 +20,9 @@ import { type Resolver, deliverWebhook, resolveWithDoh } from "./webhook";
 //      the order was placed is not on the list and gets nothing;
 //   3. offer it to each member's UserState, which delivers only if they
 //      subscribed and haven't had this event ID already (dedup);
-//   4. POST it to the member's webhook, if they gave one;
+//   4. POST it to the member's webhook, if they gave one, after checking once
+//      more, right before the POST, that they are still a member (step 16: a
+//      slow webhook earlier in the list leaves time to remove someone);
 //   5. mark the outbox row published.
 // Delivery is at least once: a crash between 3 and 5 retries the message, and
 // step 3 turns the repeat into "duplicate" for everyone already served.
@@ -35,6 +39,8 @@ export interface FanOutResult {
   delivered: number;
   duplicates: number;
   webhooksFailed: number;
+  /** Removed while this event was being delivered: nothing was sent, and their subscriptions ended. */
+  removed: number;
 }
 
 /**
@@ -48,7 +54,7 @@ export async function fanOut(
 ): Promise<FanOutResult> {
   const members = await listCompanyMembers(env.AUTH_DB, orgId);
   const threshold = event.name === "sales.threshold_reached" ? (event.data as ThresholdReached) : undefined;
-  const result: FanOutResult = { delivered: 0, duplicates: 0, webhooksFailed: 0 };
+  const result: FanOutResult = { delivered: 0, duplicates: 0, webhooksFailed: 0, removed: 0 };
   for (const member of members) {
     // Named from the company and the member's ID from D1, never from the message body.
     const owner = ownerOf({ orgId, userId: member.userId });
@@ -57,10 +63,10 @@ export async function fanOut(
       name: event.name,
       month: threshold?.month,
       threshold: threshold?.threshold,
+      memberSince: Date.parse(member.joinedAt),
     });
     if (decision.status === "duplicate") result.duplicates++;
     if (decision.status !== "deliver") continue;
-    result.delivered++;
     if (decision.webhookUrl && decision.webhookSecret) {
       // Best effort: a webhook that fails is logged, not retried (the event is
       // already marked seen for this user). list_recent_events still has it.
@@ -70,9 +76,18 @@ export async function fanOut(
         { eventId: event.eventId, name: event.name, timestamp: event.timestamp, data: event.data },
         event.eventId,
         resolve,
+        // Any role may receive events, so only a removal stops this, not a demotion.
+        // If D1 doesn't answer this throws, and nothing is sent: unknown is not yes.
+        async () => (await findRole(env.AUTH_DB, member.userId, orgId)) !== null,
       );
+      if (sent.reason === NO_LONGER_ALLOWED) {
+        result.removed++;
+        await userStateFor(owner).unsubscribeEvents(owner, null);
+        continue;
+      }
       if (!sent.delivered) result.webhooksFailed++;
     }
+    result.delivered++;
   }
   return result;
 }
@@ -91,20 +106,18 @@ export async function handleEventMessage(message: Message, deadLetter: boolean):
     return message.ack();
   }
   try {
-    const placement = await findPlacement(msg.envelope.orgId, msg.envelope.requestId);
-    if (!placement) {
+    const event = await runAsService("event-delivery", "loadEvent", msg.envelope, msg.eventId);
+    if (event === NO_PLACEMENT) {
       log(msg, "company has no placement; dropped");
       return message.ack();
     }
-    const scope = { orgId: msg.envelope.orgId, databaseBinding: placement.databaseBinding, requestId: msg.envelope.requestId };
-    const event = await forTenant(scope, (db) => loadEvent(db, msg.eventId));
     if (!event) {
       log(msg, "no such event in this company; dropped");
       return message.ack();
     }
     const outcome = await fanOut(msg.envelope.orgId, event);
-    if (!event.published) await forTenant(scope, (db) => markPublished(db, msg.eventId));
-    log(msg, `${event.name}: delivered ${outcome.delivered}, duplicates ${outcome.duplicates}, webhooks failed ${outcome.webhooksFailed}`);
+    if (!event.published) await runAsService("event-delivery", "markPublished", msg.envelope, msg.eventId);
+    log(msg, `${event.name}: delivered ${outcome.delivered}, duplicates ${outcome.duplicates}, webhooks failed ${outcome.webhooksFailed}, removed ${outcome.removed}`);
     message.ack();
   } catch (error) {
     if (error instanceof DatabaseUnavailableError) return message.retry({ delaySeconds: backoff(message.attempts) });

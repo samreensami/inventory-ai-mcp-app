@@ -1,6 +1,6 @@
 # SECURITY.md: threat model for the Stockroom sales server (step 16)
 
-Written 2026-12-23, before any hardening, and updated as fixes land. **Done so far: instruction 3** (tokens and permissions: R4, most of R3, and parts of R1 and R11) **and instruction 4** (confirmations: R2 and the rest of R1). Every other gap is still open. "Planned fix" means a later instruction of this step, and "planned test" means instruction 7. When a fix lands, its row changes to say so and names the passing test.
+Written 2026-12-23, before any hardening, and updated as fixes land. **Done so far: instruction 3** (tokens and permissions: R4, most of R3, and parts of R1 and R11), **instruction 4** (confirmations: R2 and the rest of R1) **and instruction 5** (stale authority, untrusted text and input checks: R5, R7 and R14). Every other gap is still open. "Planned fix" means a later instruction of this step, and "planned test" means instruction 7. When a fix lands, its row changes to say so and names the passing test.
 
 **How each statement was checked**
 
@@ -19,16 +19,16 @@ The walls between companies are strong. The weak side is **what one connection m
 | **R2** | Destructive or powerful actions run without a confirmation the server enforces | Medium | High | **Fixed where the app can show a form** (tests); weaker with two calls |
 | **R3** | A fake app is approved on our consent page | Medium | High | **Mostly fixed** (tests); open app registration is an accepted risk |
 | **R4** | Connections hold more rights than they need, and refusals aren't real 403s | High | Medium | **Fixed** (tests) |
-| **R5** | Stale authority: work goes on for someone who was removed, demoted or disconnected | Medium | Medium | **Partly open** (probe) |
+| **R5** | Stale authority: work goes on for someone who was removed, demoted or disconnected | Medium | Medium | **Fixed for removal and demotion** (tests); a disconnected app's webhook goes on |
 | **R6** | No audit log, so misuse can't be traced | High | Medium | **Open** (code) |
-| **R7** | Untrusted text reaches the model without a label | Medium | Medium | **Partly open** (code) |
+| **R7** | Untrusted text reaches the model without a label | Medium | Medium | **Reduced** (tests): labelled, but a label is not a lock |
 | **R8** | One company reaches another's data | Low | Critical | **Defended** (tests), see [section 5](#5-cross-tenant-attacks) |
 | **R9** | Unlimited reads and AI calls | Medium | Medium | **Open** (probe) |
 | **R10** | A stolen admin browser session goes around the tools' checks | Low | High | **Open** (probe) |
 | **R11** | A secret leaks through chat, logs or a handler | Low | High | **Partly fixed:** handlers no longer hold the token |
 | **R12** | Password guessing and unverified accounts | Medium | Low | **Partly open** (probe) |
 | **R13** | The webhook is used to reach a private address (SSRF) | Low | Medium | **Mostly defended** (tests) |
-| **R14** | Malformed or oversized input | Low | Low | **Mostly defended** (tests) |
+| **R14** | Malformed or oversized input | Low | Low | **Defended** (tests) |
 | **R15** | An older, unhardened step reaches the same database | Low | High | **Accepted for the bootcamp** |
 
 The order is a judgement: likelihood and impact together, with open gaps ahead of defended ones. R8 would be the worst thing that could happen, but it sits lower because several independent layers already stop it. A cross-tenant leak still fails the step outright, so its tests must stay green.
@@ -111,9 +111,20 @@ This is R5. Background work can run long after the person who started it was rem
 | **S3** | Approver demoted between approving and publishing | **Defended.** Re-read inside the publish step ([workflow.ts:203-211](src/reports/workflow.ts)) | [reports](test/reports.test.ts) "an approver demoted between approval and publish" |
 | **S4** | Report starter removed before publishing, or while a confirmation waits | **Defended.** Not published, or cancelled with a reason | [reports](test/reports.test.ts) "a starter removed between approval and publish"; [tasks](test/tasks.test.ts) "a user removed while the task waits for input" |
 | **S5** | Member removed before an event is delivered | **Defended.** The member list is read at delivery | [events](test/events.test.ts) "a removed member gets no events" |
-| **S6** | Member removed **while** an event is being delivered | **Open.** The list is read once ([consumer.ts:49](src/events/consumer.ts)), then members are served one by one. A webhook may take 5 seconds, plus DNS lookups, so people later in the list can be out of date. In the probe, a member removed during the first delivery still received the order at their own webhook | Probe. The existing test removes the member *before* delivery, so it misses this |
-| **S7** | Person disconnects the app, or its rights are reduced | **Open.** Job messages carry no scopes ([envelope.ts:34](src/tenant/envelope.ts)), and a webhook has no expiry, so it keeps sending for as long as the person is a member | Code |
-| **S8** | Member removed through the sign-in HTTP endpoint instead of `remove_member` | **Partly open.** Deliveries stop, but the subscription is left behind. If the person is added again, the old webhook starts working again | Probe |
+| **S6** | Member removed **while** an event is being delivered | **Defended** since instruction 5. Membership is read again for each person, after the DNS check and right before their POST ([consumer.ts](src/events/consumer.ts)). If they are gone, nothing is sent and their subscriptions end | [events](test/events.test.ts) "removed during the first delivery" and "removed during the DNS check"; both fail without the fix |
+| **S7** | Person disconnects the app, or its rights are reduced | **Accepted.** A webhook belongs to the person, not to the app that set it up. It sends until they unsubscribe or leave the company. Adding one needs `sales:write` and a confirmation that shows the address | Code |
+| **S8** | Member removed through the sign-in HTTP endpoint instead of `remove_member` | **Defended** since instruction 5. A subscription older than the person's current membership is deleted instead of used, however they were removed | [events](test/events.test.ts) "removed some other way, then added again"; fails without the fix |
+| **S9** | Admin demoted while an event is being delivered | **Defended.** Members may receive events, so it correctly continues | [events](test/events.test.ts) "demoted from admin to member" |
+
+**Work with nobody behind it** no longer borrows the rights of the person who happened to start it. It runs as one of three named services ([service.ts](src/tenant/service.ts)), each with a short list of actions:
+
+| Service | May do | May not do |
+| --- | --- | --- |
+| `event-delivery` | Read one event, mark it delivered | Read orders or customers, write anything else |
+| `import-cleanup` | Record why an import's rows were not written | Write an order |
+| `report-recorder` | Record why a report run ended | Publish a report |
+
+Logs name the service, not the person. **Limit:** the list is enforced in our code. All three still use the same low-privilege database role, so a role per service would be the next step for a real client.
 
 A small window can't be closed completely: membership is in D1 and orders are in Neon, so they can't change in one transaction. The aim is to re-check immediately before each consequential action, which leaves milliseconds for a single action and the length of one batch for an import.
 
@@ -170,10 +181,10 @@ A small window can't be closed completely: membership is in D1 and orders are in
 
 ### R5. Stale authority
 
-See [section 6](#6-stale-authority-in-background-work). S6 is the most urgent, because data really leaves the company.
+See [section 6](#6-stale-authority-in-background-work).
 
-- **Planned fix.** Re-check each member immediately before their webhook is sent. Decide what disconnecting an app does to its webhooks. End subscriptions however a member is removed.
-- **Planned test.** Remove a member *during* delivery and prove nothing is sent to them; demote a user mid-run.
+- **Fixed in instruction 5.** Each person is checked again right before their webhook is sent, and an old subscription can't come back to life. Imports and reports already re-checked at every batch and step.
+- **Left over.** An import re-checks once per batch of up to 50 rows, not per row. A removal during a batch takes effect at the next one.
 
 ### R6. No audit log
 
@@ -185,10 +196,11 @@ See [section 6](#6-stale-authority-in-background-work). S6 is the most urgent, b
 ### R7. Untrusted text reaches the model without a label
 
 - **Attack.** A1's text arrives in an ordinary tool result and reads like an instruction.
-- **Ways in.** Names from an imported CSV: an unknown name creates no order, but `get_import_status` repeats it in the failure reason ([orders.ts:137](src/sales/orders.ts) shows the same message for filters). A display name chosen at sign-up, shown by `list_company_members`. Customer and product names, policies and the playbook.
-- **Today.** `list_recent_events` and the playbook skill say their text is data, not instructions. The order, summary, import, product and member tools don't. Widgets escape text, but the order form's note to the model includes the customer's name ([OrderForm.tsx:186](widgets/order-form/OrderForm.tsx)).
-- **Planned fix.** Mark outside text as untrusted in every tool result (instruction 5). A label only lowers the odds; **the real protection is R1 and R2**, where the server refuses even if the model is fooled.
-- **Planned test.** An injected instruction in an outsider-written name is returned as data and causes no write.
+- **Ways in.** Names in an imported CSV (`get_import_status` repeats them in the failure reason), a display name chosen at sign-up, customer and product names, policies and the playbook.
+- **Fixed in instruction 5** ([text.ts](src/tools/text.ts)). Every tool that returns such text puts it in a block marked as untrusted data, one line per entry, so a value can't fake the end of the block. The structured result carries the same warning in `data_notice`. The order form's note to the model no longer includes the customer's name.
+- **Widgets.** React shows every value as text. A test refuses raw HTML, links and `eval` in the widget code.
+- **Tests.** [untrusted](test/untrusted.test.ts): an injected instruction in a customer name, product name, display name, company name, event, draft and CSV row comes back inside the block. Then a "fooled model" does exactly what the text says, and no member, invitation, setting or order changes.
+- **Limit.** A label only lowers the odds; **the real protection is R1 and R2**. A fooled model with `sales:write` could still call `create_order`, which doesn't ask (see R2). In an app without forms, it could also send a confirmation token back without asking.
 
 ### R9. Unlimited reads and AI calls
 
@@ -226,9 +238,10 @@ See [section 6](#6-stale-authority-in-background-work). S6 is the most urgent, b
 
 ### R14. Malformed or oversized input
 
-- **Today.** Unknown fields are refused. SQL values are always parameters. A CSV may have 100,000 characters and 1,000 rows, and the MCP SDK's default body limit is 4 MB.
-- **Planned fix.** Review every length and range again (instruction 5).
-- **Planned test.** Oversized and malformed calls are refused and change nothing.
+- **Fixed in instruction 5.** Names, questions and addresses must be one line, with no control characters, direction overrides or invisible characters. A NUL character used to reach Postgres and come back as "the database did not respond". Order lines refuse unknown fields such as `unit_price`. Imported rows follow the same rule, so a bad cell fails its own row.
+- **Already there.** Unknown top-level fields are refused. SQL values are always parameters. A CSV may have 100,000 characters and 1,000 rows, and the MCP SDK's default body limit is 4 MB.
+- **Kept on purpose.** Zero-width joiners are allowed, because Urdu needs them.
+- **Tests.** [untrusted](test/untrusted.test.ts) "tighter inputs".
 
 ### R15. Older steps share the database
 
@@ -249,7 +262,7 @@ See [section 6](#6-stale-authority-in-background-work). S6 is the most urgent, b
 | --- | --- | --- |
 | 3. Tokens and permissions (**done**) | R4, most of R3, part of R1 and R11 | Scope check on `subscribe_to_events` |
 | 4. Confirmations (**done**) | R1, R2 | `remove_member`, admin invitations, webhooks |
-| 5. Input, stale authority, untrusted text | R5, R7, R14 | S6: re-check before each webhook |
+| 5. Input, stale authority, untrusted text (**done**) | R5, R7, R14 | S6: re-check before each webhook |
 | 6. Secrets, limits, audit | R6, R9, R10, R11, R12 | Audit log |
 | 7. Tests | Every row, plus T1 to T8 and S1 to S8 | Cross-tenant suite stays green |
 

@@ -133,6 +133,9 @@ export async function checkWebhookUrl(raw: string, resolve: Resolver = resolveWi
 const SECRET_PREFIX = "whsec_";
 const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 
+/** The reason when mayStillSend() said no: nothing was sent. */
+export const NO_LONGER_ALLOWED = "no longer allowed";
+
 /** A new random signing secret (32 bytes) for one subscribe call. */
 export function newWebhookSecret(): string {
   return SECRET_PREFIX + toBase64(crypto.getRandomValues(new Uint8Array(32)));
@@ -148,7 +151,8 @@ export async function signWebhook(secret: string, id: string, timestamp: number,
 
 /**
  * Delivers one event to a webhook: re-checks the URL, signs and POSTs the JSON, and
- * follows no redirect. Returns whether the receiver accepted it (2xx). Never
+ * follows no redirect. `mayStillSend` is asked last, right before the POST:
+ * the DNS check above it can take seconds, and rights can end in between. Returns whether the receiver accepted it (2xx). Never
  * throws; the caller logs the outcome without the URL or the payload.
  */
 export async function deliverWebhook(
@@ -157,6 +161,7 @@ export async function deliverWebhook(
   body: unknown,
   eventId: string,
   resolve: Resolver = resolveWithDoh,
+  mayStillSend: () => Promise<boolean> = async () => true,
 ): Promise<{ delivered: boolean; reason?: string }> {
   const check = await checkWebhookUrl(rawUrl, resolve);
   if (!check.ok) return { delivered: false, reason: check.reason };
@@ -165,6 +170,7 @@ export async function deliverWebhook(
     const text = JSON.stringify(body);
     const timestamp = Math.floor(Date.now() / 1000);
     const signature = await signWebhook(secret, eventId, timestamp, text);
+    if (!(await mayStillSend())) return { delivered: false, reason: NO_LONGER_ALLOWED };
     const response = await fetch(check.url, {
       method: "POST",
       redirect: "manual",

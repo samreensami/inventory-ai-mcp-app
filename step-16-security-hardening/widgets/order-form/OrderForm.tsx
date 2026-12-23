@@ -178,12 +178,13 @@ function Form({ app, choices, locale }: { app: App; choices: Choices; locale?: s
       }
       setSubmit({ kind: "done", order });
       // Tell the model, without a chat message, so it doesn't record the same order again.
+      // No customer name: this text reaches the model as the widget's own words, with no data label.
       void app
         .updateModelContext({
           content: [
             {
               type: "text",
-              text: `The user placed order ${order.order_no} for ${order.customer} on ${order.order_date}, total ${order.total}, from the order form. Don't create it again.`,
+              text: `The user placed order ${order.order_no} on ${order.order_date}, total ${order.total}, from the order form. Don't create it again.`,
             },
           ],
         })

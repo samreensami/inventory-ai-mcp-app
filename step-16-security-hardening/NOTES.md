@@ -34,6 +34,15 @@ Route: FDE Hackathon
 - **What the person types comes from the action** (the email, the host, `IMPORT 120`), so a form can't be clicked through without reading.
 - **Asking costs one of the 20 changes a minute,** so a person can make at most 10 confirmed changes a minute.
 
+### Untrusted text and background work (instruction 5, 2026-12-23)
+
+- **Rights are checked again right before each webhook is sent.** The member list was read once per event, so someone removed during a slow delivery still got the order.
+- **An old subscription can't come back to life.** If a person is removed and later added again, they have to subscribe again.
+- **Jobs with nobody behind them run as named services** (`src/tenant/service.ts`), each with a short list of allowed actions. The list is in code; the database role is still shared.
+- **Stored text is labelled as untrusted** (`src/tools/text.ts`). The label only lowers the odds. The confirmations, roles and scopes are what stop a fooled model.
+- **Disconnecting an app doesn't stop its webhook.** The webhook belongs to the person, so they unsubscribe or leave the company to end it.
+- **A bug found on the way:** `list_orders` failed with "the database did not respond" when filtering by an Urdu name with more than one page, because the page cursor couldn't hold those letters. Fixed here; steps 6 to 15 still have it.
+
 ### Still to do by hand
 
 - Set the production `BETTER_AUTH_SECRET` and `CONFIRMATION_KEY` (two different random values) in my own terminal, then deploy.
@@ -44,5 +53,6 @@ Route: FDE Hackathon
 - After the copy: `npm run typecheck` passes and all 599 tests pass (27 files), run in two halves.
 - After instruction 3: `npm run typecheck` passes and all 631 tests pass (28 files), in one run. `test/tool-scopes.test.ts` is new, and eight older tests now expect a real HTTP 403.
 - After instruction 4: `npm run typecheck` passes and all 662 tests pass (29 files), in one run. `test/confirm.test.ts` is new. An earlier full run failed on time limits in `imports` and `cross-tenant`; both passed alone and in the next full run.
+- After instruction 5: `npm run typecheck` passes and all 689 tests pass (30 files), in one run. `test/untrusted.test.ts` is new. The three removal tests in `test/events.test.ts` were run with the fixes switched off, and failed, so they really catch the problem.
 - **A bug from step 15, found by a test that failed only sometimes:** `list_recent_events` sorted event numbers as text, so event 100 came before 99 and the next call repeated events already shown. Fixed here in `src/events/outbox.ts`, with a test that always hits the case. Step 15 still has it.
 - Running the halves at the same time failed: both alter the same Postgres role during setup, and the 5-second statement-timeout test in `router.test.ts` ran over its limit under load. Each passes when run without the other.

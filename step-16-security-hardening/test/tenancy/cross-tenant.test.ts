@@ -1,6 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { companyForConsent } from "../../src/auth/create-auth";
+import { fingerprint } from "../../src/sales/orders";
 import { type TenantDb, forTenant } from "../../src/db/tenant";
 import { COMPARISON_NAMES, compareDesigns } from "../../src/sales/compare";
 import { listOrders } from "../../src/sales/orders";
@@ -223,7 +224,7 @@ describe("1: guessed order IDs, through the one input that carries them (list_or
       C.user.orgId,
     ])) as { id: string; date: string }[];
     // The cursor isn't signed (src/sales/orders.ts says why that is safe): build one by hand.
-    const cursor = btoa(JSON.stringify({ v: 1, d: cOrder!.date, i: cOrder!.id, f: JSON.stringify([null, null, null, null]) }))
+    const cursor = btoa(JSON.stringify({ v: 1, d: cOrder!.date, i: cOrder!.id, f: fingerprint({}) }))
       .replaceAll("+", "-")
       .replaceAll("/", "_")
       .replaceAll("=", "");

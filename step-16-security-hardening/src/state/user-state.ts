@@ -312,7 +312,8 @@ export class UserState extends DurableObject<Env> {
     for (const name of names) {
       this.sql.exec(
         `INSERT INTO event_subscriptions (name, webhook_url, webhook_secret, subscribed_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT (name) DO UPDATE SET webhook_url = excluded.webhook_url, webhook_secret = excluded.webhook_secret`,
+         ON CONFLICT (name) DO UPDATE SET webhook_url = excluded.webhook_url, webhook_secret = excluded.webhook_secret,
+           subscribed_at = excluded.subscribed_at`,
         name, webhookUrl, webhookSecret, now,
       );
     }
@@ -353,14 +354,21 @@ export class UserState extends DurableObject<Env> {
    */
   async acceptEvent(
     owner: Owner,
-    event: { eventId: string; name: string; month?: string | undefined; threshold?: number | undefined },
+    event: { eventId: string; name: string; month?: string | undefined; threshold?: number | undefined; memberSince?: number | undefined },
     now: number = Date.now(),
   ): Promise<EventAcceptance> {
     this.checkOwner(owner);
     const sub = this.sql
-      .exec<{ webhook_url: string | null; webhook_secret: string | null }>("SELECT webhook_url, webhook_secret FROM event_subscriptions WHERE name = ?", event.name)
+      .exec<{ webhook_url: string | null; webhook_secret: string | null; subscribed_at: number }>("SELECT webhook_url, webhook_secret, subscribed_at FROM event_subscriptions WHERE name = ?", event.name)
       .toArray()[0];
     if (!sub) return { status: "not_subscribed" };
+    // Step 16: older than this membership, so it was made before the person was
+    // removed and later added again. However they were removed, it doesn't come
+    // back to life: they subscribe again if they still want it.
+    if (event.memberSince !== undefined && sub.subscribed_at < event.memberSince) {
+      this.sql.exec("DELETE FROM event_subscriptions WHERE subscribed_at < ?", event.memberSince);
+      return { status: "not_subscribed" };
+    }
 
     this.sql.exec("DELETE FROM seen_events WHERE at <= ?", now - SEEN_EVENT_TTL_MS);
     const seen = this.sql.exec("SELECT 1 FROM seen_events WHERE event_id = ?", event.eventId).toArray().length > 0;

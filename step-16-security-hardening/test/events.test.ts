@@ -1,4 +1,5 @@
 import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fanOut } from "../src/events/consumer";
 import { EVENT_QUEUE, type EventMessage } from "../src/events/message";
@@ -219,6 +220,72 @@ describe("delivery", () => {
     expect(await wouldAccept(leaver, alpha.orgId, event.eventId)).toMatchObject({ status: "deliver" });
   });
 
+  // Step 16 (S6): the member list is read once, but a slow webhook leaves time for someone further down it to be removed.
+  describe("someone changes WHILE an event is being delivered", () => {
+    const publicDns = async () => ["93.184.216.34"];
+    const hook = async (user: TestUser, orgId: string, host: string) => {
+      const owner = ownerOf({ orgId, userId: user.userId });
+      await userStateFor(owner).subscribeEvents(owner, ["order.created"], `https://${host}/x`, newWebhookSecret());
+    };
+    async function company(name: string) {
+      const first = await createUser(`${name} first`);
+      const second = await createUser(`${name} second`);
+      await new Promise((resolve) => setTimeout(resolve, 5)); // members are served in the order they joined
+      await addMember(second, first.orgId, "admin");
+      await hook(first, first.orgId, "first.example.org");
+      await hook(second, first.orgId, "second.example.org");
+      return { first, second };
+    }
+    const hosts = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((c) => new URL(String(c[0])).host);
+
+    it("removed during the first delivery: the second webhook gets nothing, and the subscription ends", async () => {
+      const { first, second } = await company("Mid-delivery removal");
+      const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+        await removeMember(second, first.orgId);
+        return new Response(null, { status: 204 });
+      });
+      expect(await fanOut(first.orgId, syntheticEvent(), publicDns)).toEqual({ delivered: 1, duplicates: 0, webhooksFailed: 0, removed: 1 });
+      expect(hosts(spy)).toEqual(["first.example.org"]);
+      const owner = ownerOf({ orgId: first.orgId, userId: second.userId });
+      expect(await userStateFor(owner).listSubscriptions(owner)).toEqual([]);
+    });
+
+    it("removed during the DNS check just before their own POST: still nothing is sent", async () => {
+      const { first, second } = await company("DNS removal");
+      const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+      const slowDns = async (host: string) => {
+        if (host === "second.example.org") await removeMember(second, first.orgId);
+        return publicDns();
+      };
+      expect(await fanOut(first.orgId, syntheticEvent(), slowDns)).toMatchObject({ delivered: 1, removed: 1 });
+      expect(hosts(spy)).toEqual(["first.example.org"]);
+    });
+
+    it("demoted from admin to member: still a member, so the event is still theirs", async () => {
+      const { first, second } = await company("Mid-delivery demotion");
+      const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+        await env.AUTH_DB.prepare(`UPDATE "member" SET "role" = 'member' WHERE "userId" = ? AND "organizationId" = ?`).bind(second.userId, first.orgId).run();
+        return new Response(null, { status: 204 });
+      });
+      expect(await fanOut(first.orgId, syntheticEvent(), publicDns)).toEqual({ delivered: 2, duplicates: 0, webhooksFailed: 0, removed: 0 });
+      expect(hosts(spy)).toEqual(["first.example.org", "second.example.org"]);
+    });
+
+    it("removed some other way, then added again: the old webhook stays dead until they subscribe again (S8)", async () => {
+      const { first, second } = await company("Rejoin");
+      await removeMember(second, first.orgId); // straight from the table: remove_member's own clean-up never ran
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await addMember(second, first.orgId, "member");
+      const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+      await fanOut(first.orgId, syntheticEvent(), publicDns);
+      expect(hosts(spy)).toEqual(["first.example.org"]);
+
+      await hook(second, first.orgId, "again.example.org");
+      await fanOut(first.orgId, syntheticEvent(), publicDns);
+      expect(hosts(spy)).toEqual(["first.example.org", "first.example.org", "again.example.org"]);
+    });
+  });
+
   it("remove_member also ends the removed person's subscriptions", async () => {
     const leaver = await createUser("Events leaver 2");
     await addMember(leaver, alpha.orgId, "member");
@@ -326,7 +393,7 @@ describe("webhook URL checks", () => {
     expect(JSON.stringify(listed)).not.toContain(secret);
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
     const event = syntheticEvent();
-    expect(await fanOut(company.orgId, event, publicDns)).toEqual({ delivered: 1, duplicates: 0, webhooksFailed: 0 });
+    expect(await fanOut(company.orgId, event, publicDns)).toEqual({ delivered: 1, duplicates: 0, webhooksFailed: 0, removed: 0 });
     const init = spy.mock.calls[0]![1] as RequestInit;
     const headers = new Headers(init.headers);
     expect(headers.get("webhook-id")).toBe(event.eventId);

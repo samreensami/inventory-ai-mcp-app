@@ -6,6 +6,7 @@ import { CONFIRM_NOTE, confirm, confirmationToken, quote } from "../confirm/conf
 import { LIMITS, getPlaybook, playbookSchema, productTermSchema, salesTargetSchema, signoffStepSchema, updatePlaybook } from "../company/playbook";
 import { hasScope, requireTenant } from "../tenant/context";
 import { RETRY_READ, forbidden, missingScope, toolError } from "./errors";
+import { DATA_NOTICE, NO_HIDDEN_TEXT, dataNotice, hasHiddenText } from "./text";
 
 // Only the playbook's own lists: which company is decided by the tenant
 // context. Each list given replaces the stored one; at least one is required.
@@ -31,11 +32,15 @@ const inputSchema = z
       ),
     confirmation_token: confirmationToken,
   })
+  // Here and not in playbookSchema, which also reads rows saved before this rule.
+  .refine(({ product_terms = [], signoff_steps = [] }) => ![...product_terms.flatMap((t) => [t.product, t.terms]), ...signoff_steps].some(hasHiddenText), {
+    message: NO_HIDDEN_TEXT,
+  })
   .refine((v) => v.sales_targets !== undefined || v.product_terms !== undefined || v.signoff_steps !== undefined, {
     message: "Give at least one of sales_targets, product_terms or signoff_steps.",
   });
 
-const outputSchema = z.object({ playbook: playbookSchema, updated_at: z.string() });
+const outputSchema = z.object({ playbook: playbookSchema, updated_at: z.string(), data_notice: dataNotice });
 
 /** Registers the admin-only update_company_playbook tool on one request's server. */
 export function registerUpdateCompanyPlaybook(server: McpServer): void {
@@ -117,7 +122,7 @@ export function registerUpdateCompanyPlaybook(server: McpServer): void {
               "skill; clients that already approved that skill will ask to approve the new version.",
           },
         ],
-        structuredContent: { playbook, updated_at: saved.updatedAt ?? "" },
+        structuredContent: { playbook, updated_at: saved.updatedAt ?? "", data_notice: DATA_NOTICE },
       };
     },
   );

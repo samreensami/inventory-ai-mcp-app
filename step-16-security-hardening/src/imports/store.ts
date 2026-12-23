@@ -3,6 +3,7 @@ import { RecoverableError, type TenantDb } from "../db/tenant";
 import { createOrder } from "../sales/orders";
 import { latestAllowedDate } from "../tools/create-order";
 import type { ImportRow } from "./message";
+import { oneLine } from "../tools/text";
 
 // Step 12: the imports and import_rows tables (migration 0011). Every function
 // runs inside a forTenant() transaction; $1 is always db.orgId.
@@ -92,11 +93,13 @@ export async function recordImport(
 // ---------------------------------------------------------------------------
 // The queue consumer
 
+const isPlain = (text: string) => oneLine(text) === text;
+
 /** One CSV row's values, checked again here: the tool only checked the file's shape. */
 const rowSchema = z.tuple([
   z.iso.date({ error: "order_date must be a date like 2026-03-31" }),
-  z.string().trim().min(1, "customer is empty").max(200, "customer is longer than 200 characters"),
-  z.string().trim().min(1, "product is empty").max(200, "product is longer than 200 characters"),
+  z.string().trim().min(1, "customer is empty").max(200, "customer is longer than 200 characters").refine(isPlain, "customer has a line break or hidden character"),
+  z.string().trim().min(1, "product is empty").max(200, "product is longer than 200 characters").refine(isPlain, "product has a line break or hidden character"),
   z.string().trim().regex(/^\d{1,5}$/, "quantity must be a whole number from 1 to 10000"),
 ]);
 

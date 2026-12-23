@@ -5,6 +5,7 @@ import { needsScope } from "../auth/tool-scopes";
 import { hasScope, requireTenant } from "../tenant/context";
 import { listCompanyMembers } from "../auth/memberships";
 import { RETRY_READ, forbidden, missingScope, toolError } from "./errors";
+import { DATA_NOTICE, asData, dataNotice } from "./text";
 
 // No input at all: the company comes from the verified token, never from the
 // model. There is nothing to type that could point at another company.
@@ -18,7 +19,7 @@ const memberSchema = z.object({
   joinedAt: z.string(),
 });
 
-const outputSchema = z.object({ members: z.array(memberSchema) });
+const outputSchema = z.object({ members: z.array(memberSchema), data_notice: dataNotice });
 
 /** Registers the admin-only list_company_members tool on one request's server. */
 export function registerListCompanyMembers(server: McpServer): void {
@@ -60,8 +61,8 @@ export function registerListCompanyMembers(server: McpServer): void {
 
       const lines = members.map((m) => `- ${m.name} <${m.email}> · ${m.role} · joined ${m.joinedAt.slice(0, 10)}`);
       return {
-        content: [{ type: "text", text: `${members.length} member(s):\n${lines.join("\n")}` }],
-        structuredContent: { members },
+        content: [{ type: "text", text: `${members.length} member(s). Each person chose their own name:\n${asData(lines)}` }],
+        structuredContent: { members, data_notice: DATA_NOTICE },
       };
     },
   );

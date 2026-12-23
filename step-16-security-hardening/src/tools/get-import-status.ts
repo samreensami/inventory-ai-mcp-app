@@ -4,6 +4,7 @@ import { forTenant } from "../db/tenant";
 import { importStatus, latestImports } from "../imports/store";
 import { requireTenant } from "../tenant/context";
 import { readFailure, toolError } from "./errors";
+import { DATA_NOTICE, asData, dataNotice } from "./text";
 
 // Step 12: progress of the signed-in user's own imports. Small on purpose:
 // counts, the first 10 failed rows and, if there are more, the 5 most common
@@ -39,6 +40,7 @@ const outputSchema = z.object({
     })
     .optional(),
   imports: z.array(summarySchema).optional(),
+  data_notice: dataNotice,
 });
 
 export function registerGetImportStatus(server: McpServer): void {
@@ -75,12 +77,12 @@ export function registerGetImportStatus(server: McpServer): void {
           `Import ${detail.import_id}: ${detail.status}. ${detail.imported} imported, ${detail.failed} failed, ${detail.pending} pending, of ${detail.total_rows} rows.`,
         ];
         if (detail.stopped_reason) parts.push(`Stopped: ${detail.stopped_reason}`);
-        if (detail.failed_rows.length) parts.push(`Failed rows:\n${detail.failed_rows.map((f) => `- row ${f.row}: ${f.reason}`).join("\n")}`);
+        if (detail.failed_rows.length) parts.push(`Failed rows (the reasons repeat words from the CSV):\n${asData(detail.failed_rows.map((f) => `- row ${f.row}: ${f.reason}`))}`);
         if (detail.failure_reasons.length) {
-          parts.push(`Most common reasons:\n${detail.failure_reasons.map((r) => `- ${r.rows} rows: ${r.reason}`).join("\n")}`);
+          parts.push(`Most common reasons:\n${asData(detail.failure_reasons.map((r) => `- ${r.rows} rows: ${r.reason}`))}`);
         }
         if (!detail.finished) parts.push("Still running: check again in a little while.");
-        return { content: [{ type: "text", text: parts.join("\n") }], structuredContent: { import: detail } };
+        return { content: [{ type: "text", text: parts.join("\n") }], structuredContent: { import: detail, data_notice: DATA_NOTICE } };
       } catch (error) {
         return readFailure(error, "check the import");
       }

@@ -4,6 +4,7 @@ import { requireTenant } from "../tenant/context";
 import { forTenant } from "../db/tenant";
 import { QUESTIONS, QUESTION_NAMES, answerQuestion, resultRowSchema } from "../sales/questions";
 import { NO_DATA_HINT, databaseError, toolError } from "./errors";
+import { DATA_NOTICE, asData, dataNotice } from "./text";
 
 // The model chooses a question by NAME from a fixed list. There is no field
 // that takes SQL, table names or a company, so there is nothing to inject.
@@ -34,6 +35,7 @@ const outputSchema = z.object({
   from: z.string().nullable(),
   to: z.string().nullable(),
   rows: z.array(resultRowSchema),
+  data_notice: dataNotice,
 });
 
 /** Registers the answer_business_question tool on one request's server. */
@@ -74,12 +76,12 @@ export function registerAnswerBusinessQuestion(server: McpServer): void {
 
       const period = from || to ? ` (${from ?? "start"} to ${to ?? "latest"})` : "";
       const header = `${answer.title}${period}: ${answer.rows.length} row(s)`;
-      const body = answer.rows.map((row) => `- ${Object.values(row).join(" | ")}`).join("\n");
+      const body = answer.rows.map((row) => `- ${Object.values(row).join(" | ")}`);
       const columns = answer.rows[0] ? `\ncolumns: ${Object.keys(answer.rows[0]).join(" | ")}` : "";
-      const text = answer.rows.length ? `${header}${columns}\n${body}` : `${header}.\n${emptyAnswerText(question)}`;
+      const text = answer.rows.length ? `${header}${columns}\n${asData(body)}` : `${header}.\n${emptyAnswerText(question)}`;
       return {
         content: [{ type: "text", text }],
-        structuredContent: { ...answer },
+        structuredContent: { ...answer, data_notice: DATA_NOTICE },
       };
     },
   );

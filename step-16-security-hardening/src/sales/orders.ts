@@ -47,12 +47,20 @@ const cursorSchema = z.object({
   v: z.literal(1),
   d: z.iso.date(),
   i: z.string().regex(/^\d{1,18}$/),
-  f: z.string().max(400),
+  f: z.string().regex(/^[0-9a-f]{8}$/),
 });
 type Cursor = z.infer<typeof cursorSchema>;
 
-function fingerprint(filters: OrderFilters): string {
-  return JSON.stringify([filters.from ?? null, filters.to ?? null, filters.customer?.toLowerCase() ?? null, filters.product?.toLowerCase() ?? null]);
+/**
+ * A short hash (FNV-1a) of the filters. It catches a mix-up, not an attack
+ * (see above), so it needn't be cryptographic. The filters themselves would
+ * break the cursor: btoa() refuses letters outside Latin-1, such as Urdu ones.
+ */
+export function fingerprint(filters: OrderFilters): string {
+  const text = JSON.stringify([filters.from ?? null, filters.to ?? null, filters.customer?.toLowerCase() ?? null, filters.product?.toLowerCase() ?? null]);
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(text)) hash = Math.imul(hash ^ byte, 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
 function encodeCursor(cursor: Cursor): string {
