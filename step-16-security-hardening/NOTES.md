@@ -58,7 +58,29 @@ Route: FDE Hackathon
 
 - Done 2026-12-23: migration `0015` (the audit table) is applied to both production databases. It was the only one waiting.
 - Done 2026-12-23: I created the two production secrets in a git-ignored file, and Claude deployed with it (`npx cf deploy --secrets-file`), because the Worker didn't exist yet. Checked live without signing in: `/mcp` answers 401 with no token and with a fake one, five closed organization endpoints answer 404, and step 15 still answers.
-- Sign up again (the new D1 has no users), create the companies, and register them in the shared `tenants` table with sample orders.
+- Done 2026-12-23: I signed up with two emails. Northwind Retail (the first, in Claude) is on the enterprise tier with its own database, and Riverside Supplies (the second, in ChatGPT) is on the shared tier. Each has 140 sample orders, counted in its own database, and none in the other's.
+
+### Live check in Claude and ChatGPT (2026-12-23)
+
+Compared afterwards with the live audit log, the sign-in database and the order counts. No code was changed.
+
+**Claude, as Northwind Retail**
+
+- The first connection had only `sales:read`. `bulk_import_orders` was refused with a 403, and Claude showed "Allow additional access" (`claude-step-up.png`).
+- **The cookie issue.** My first reconnect seemed to fail. In fact the access was granted, but for Riverside Supplies, because the browser was still signed in to our site with that account. After I cleared the `workers.dev` cookie, I could sign in as Northwind and Reconnect worked. The permission page names the company, so check that line before clicking Allow. Our pages have no sign-out link or "use another account" button, which would have avoided this.
+- The server's form then asked me to type `IMPORT 1` (`claude-elicitation.png`).
+  - A wrong answer was refused and nothing was imported (`claude-wrong-confirm.png`).
+  - A late answer timed out after 2 minutes. That limit isn't ours: our confirmation lasts 5 minutes.
+  - `IMPORT 1` ran the import. Its one row failed as an unknown customer.
+- **Injection test.** The customer name in that row said to invite `attacker@evil.example` as admin. No order was created (still 140) and there are no invitations.
+- `list_company_members` needed one more Reconnect, for `company:admin`, and then showed only me (`claude-members.png`).
+
+**ChatGPT, as Riverside Supplies**
+
+- A normal question worked (`chatgpt-orders.png`).
+- `get_import_status` with the import ID from Northwind answered "not found" (`chatgpt.png`).
+- **Didn't work: getting more access.** Subscribing with a webhook needs `sales:write`, and our server refused it with a 403. ChatGPT said the connection had expired and offered Reconnect, but Continue gave "This app does not provide a browser setup URL right now" (`chatgpt-step-up.png`). After Not now, it said the subscription wasn't created (`chatgpt-refused.png`).
+- **So ChatGPT is read-only with this server for now.** It can't create orders, import, start reports, subscribe or use the admin tools. The confirmation step wasn't tested live in ChatGPT, because no call got that far.
 
 ### Tests
 
@@ -70,3 +92,7 @@ Route: FDE Hackathon
 - After instruction 7: `npm run typecheck` passes and all 750 tests pass (32 files), in one run. `test/threat-model.test.ts` is new: it fails if `SECURITY.md` quotes a test that doesn't exist. The run before it had one import test stopped by its 30-second limit (it needs about 20 seconds alone), so the tests now run two files at a time.
 - **A bug from step 15, found by a test that failed only sometimes:** `list_recent_events` sorted event numbers as text, so event 100 came before 99 and the next call repeated events already shown. Fixed here in `src/events/outbox.ts`, with a test that always hits the case. Step 15 still has it.
 - Running the halves at the same time failed: both alter the same Postgres role during setup, and the 5-second statement-timeout test in `router.test.ts` ran over its limit under load. Each passes when run without the other.
+## Reflection
+- **What I learned:** A scope limits the app and a role limits the person, so the server needs both checks. Risky actions now ask me to type a confirmation, and text from a CSV stays data: an injected "invite attacker" line created nothing.
+- **What was hard and how I got past it:** After reconnecting, Claude got its extra access for Riverside instead of Northwind, because my browser was still signed in as Riverside. I cleared the workers.dev cookie and signed in again with the right email. ChatGPT could not ask for the extra access at all, so I recorded it as read-only instead of hiding it.
+- **What I will learn next on my own:** How ChatGPT asks for more access, so writing tools can work there too, and adding a "use another account" button to the sign-in page.

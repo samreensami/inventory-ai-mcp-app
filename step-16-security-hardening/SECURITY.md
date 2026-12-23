@@ -177,7 +177,9 @@ A small window can't be closed completely: membership is in D1 and orders are in
 - **What the SDK's `requireScopes` checks:** that the verified token's scopes include the ones we name, and nothing else. **What it leaves to us:** the token's signature, issuer, audience and expiry (`requireMcpAuth`), the person's membership and role (read from D1 on every request), which company's rows they reach (row-level security), and the `tasks/*` methods, which aren't tools. `tasks/update` and `tasks/cancel` therefore check `sales:write` themselves and answer with a JSON-RPC error, not an HTTP 403.
 - **Tests.** [tool-scopes](test/tool-scopes.test.ts): one 403 test for each of the 16 tools that need more than `sales:read`, a list that fails if a tool is added without a scope, "the first 401 asks for sales:read only", "an admin demoted after connecting is refused on the next call" and "a token meant for this server AND another is refused".
 - **What already works.** The role is read from D1 on every call, so an admin scope never makes a member an admin. Tokens last 1 hour (the library's default), and `/mcp` refuses tokens for another audience or issuer, expired or altered ones ([security](test/security.test.ts), [auth](test/auth.test.ts)).
-- **To check by hand.** Claude's documentation says it handles this 403 by asking the person for the extra permission. ChatGPT's documentation describes a different signal for single tools, so check there that a read-only connection can still be raised to `sales:write`.
+- **Checked live in Claude (2026-12-23): works.** A read-only connection got a 403, Claude asked for more access, and `sales:write` and then `company:admin` were granted one at a time.
+- **Checked live in ChatGPT (2026-12-23): doesn't work.** The 403 stopped the call, but ChatGPT reported an expired connection, and its Reconnect failed with "This app does not provide a browser setup URL right now". The connection kept `sales:read` only. This fails safely, but it means ChatGPT can only read. ChatGPT's documentation describes a different signal for single tools, which this server doesn't send, and we haven't confirmed that this is the cause. Asking for `sales:write` at the first sign-in would probably get around it, but would give every new connection more rights than it needs, so we haven't done that.
+- **Reconnecting can pick the wrong company.** If the browser is still signed in to our site as someone else, the new access goes to that person's company. The consent page names the company, but it has no way to switch account. In the live check, clearing the site's cookie fixed it. A "use another account" button is a good next improvement.
 
 ### R5. Stale authority
 
@@ -272,7 +274,11 @@ COMMIT;
 - Claude, ChatGPT and their widget sandboxes: we can't control how they show a confirmation, or whether they approve calls automatically.
 - Attacks on local MCP servers, and on servers that sign in to a third party for the user, from the best-practices page. This server is remote and does neither.
 - A person who truly means harm and has the rights to do it. The audit log is the answer to that, not prevention.
-- Step 16 was deployed on 2026-12-23. Checked on its live URL so far, without signing in: no token and a fake token get a 401 that asks for `sales:read` only, and five closed organization endpoints answer 404. Everything else here was proved by the tests, not on the live server.
+- Step 16 was deployed on 2026-12-23, and only part of this document was checked on the live server. The rest is proved by the tests.
+  - **Without signing in:** no token and a fake token get a 401 that asks for `sales:read` only, and five closed organization endpoints answer 404.
+  - **In Claude:** the extra access (R4), the confirmation form with a wrong answer and the right one (R2), and an instruction planted in an imported customer name, which led to no order and no invitation (R7).
+  - **In ChatGPT:** a normal read, another company's import ID answered "not found" (T1), and a webhook subscription refused for lack of `sales:write` (R1).
+  - **Not checked live:** confirmations in ChatGPT, because it couldn't get `sales:write`. Details are in [NOTES.md](NOTES.md).
 
 ## 9. Order of work
 
