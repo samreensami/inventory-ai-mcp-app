@@ -3,7 +3,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { DRAFT_TTL_MS, WRITE_LIMIT, WRITE_WINDOW_MS, type UserState } from "../src/state/user-state";
 import { tenantObjectName } from "../src/tenant/names";
-import { type TestUser, addMember, callTool, createUser, tokenFor, expectMissingScope, postTool } from "./helpers";
+import { type TestUser, addMember, callTool, createUser, tokenFor, expectMissingScope, postTool, callConfirmed } from "./helpers";
 import { ownerSql } from "./owner-db";
 import { seedFixture } from "./sales-fixture";
 
@@ -67,7 +67,7 @@ describe("draft order tools", () => {
   });
 
   it("builds a draft over several calls, merging repeated products", async () => {
-    await callTool(token, "clear_draft");
+    await callConfirmed(token, "clear_draft");
     await callTool(token, "add_to_draft", { customer: "Beta Stores", items: [{ product: "Tea 1kg", quantity: 2 }] });
     const body = await callTool(token, "add_to_draft", { items: [{ product: "tea 1kg", quantity: 3 }, { product: "Rice 5kg", quantity: 1 }] });
     expect(body.result?.isError, text(body)).toBeFalsy();
@@ -79,7 +79,7 @@ describe("draft order tools", () => {
   });
 
   it("submits once: the order is saved, the draft cleared, and a repeat returns the same order", async () => {
-    await callTool(token, "clear_draft");
+    await callConfirmed(token, "clear_draft");
     await callTool(token, "add_to_draft", { customer: "Gamma Mart", order_date: "2026-05-03", items: [{ product: "Flour 10kg", quantity: 2 }] });
     const before = await ordersFor(user.orgId);
 
@@ -96,7 +96,7 @@ describe("draft order tools", () => {
   });
 
   it("saves one order when two submits arrive at the same moment", async () => {
-    await callTool(token, "clear_draft");
+    await callConfirmed(token, "clear_draft");
     await callTool(token, "add_to_draft", { customer: "Alpha Traders", items: [{ product: "Tea 1kg", quantity: 1 }] });
     const before = await ordersFor(user.orgId);
     const results = await Promise.all([callTool(token, "submit_draft"), callTool(token, "submit_draft")]);
@@ -106,7 +106,7 @@ describe("draft order tools", () => {
   });
 
   it("saves nothing and keeps the draft when a product doesn't exist", async () => {
-    await callTool(token, "clear_draft");
+    await callConfirmed(token, "clear_draft");
     await callTool(token, "add_to_draft", { customer: "Beta Stores", items: [{ product: "Unobtainium", quantity: 1 }] });
     const before = await ordersFor(user.orgId);
     const body = await callTool(token, "submit_draft");
@@ -118,7 +118,7 @@ describe("draft order tools", () => {
   });
 
   it("refuses to submit a draft with no customer", async () => {
-    await callTool(token, "clear_draft");
+    await callConfirmed(token, "clear_draft");
     await callTool(token, "add_to_draft", { items: [{ product: "Tea 1kg", quantity: 1 }] });
     expect(text(await callTool(token, "submit_draft"))).toContain("the customer");
   });

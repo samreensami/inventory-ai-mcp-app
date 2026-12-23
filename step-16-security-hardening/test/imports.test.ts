@@ -7,7 +7,7 @@ import { IMPORT_DLQ, IMPORT_QUEUE, type ImportMessage, MAX_ROWS } from "../src/i
 import { importMessages } from "../src/imports/queue";
 import { recordImport } from "../src/imports/store";
 import worker from "../src/index";
-import { type TestUser, addMember, callTool, createUser, postMcp, removeMember, tokenFor, expectMissingScope, postTool } from "./helpers";
+import { type TestUser, addMember, callTool, createUser, postMcp, removeMember, tokenFor, expectMissingScope, postTool, callConfirmed } from "./helpers";
 import { type TestDb, ownerSql } from "./owner-db";
 import { seedFixture } from "./sales-fixture";
 
@@ -106,7 +106,7 @@ describe("bulk_import_orders", () => {
 
   it("refuses a bad header with a clear error and records nothing", async () => {
     const before = await ownerSql(`SELECT count(*)::int AS n FROM imports WHERE org_id = $1`, [user.orgId]);
-    const body = await callTool(token, "bulk_import_orders", { csv: "date,who,what,how many\n2026-05-01,A,B,1" });
+    const body = await callConfirmed(token, "bulk_import_orders", { csv: "date,who,what,how many\n2026-05-01,A,B,1" });
     expect(body.result?.isError).toBe(true);
     expect(body.result?.content?.[0]?.text).toContain("Nothing was imported");
     expect(await ownerSql(`SELECT count(*)::int AS n FROM imports WHERE org_id = $1`, [user.orgId])).toEqual(before);
@@ -119,7 +119,7 @@ describe("bulk_import_orders", () => {
 
   it("answers at once with an import ID, records the import and splits 120 rows into 3 batches", async () => {
     const csv = [header, ...Array.from({ length: 120 }, (_, i) => good(i))].join("\n");
-    const body = await callTool(token, "bulk_import_orders", { csv });
+    const body = await callConfirmed(token, "bulk_import_orders", { csv });
     expect(body.result?.isError, body.result?.content?.[0]?.text).toBeFalsy();
     const out = body.result?.structuredContent as { import_id: string; rows_queued: number; batches: number; status: string };
     expect(out).toMatchObject({ rows_queued: 120, batches: 3, status: "running" });
@@ -129,7 +129,7 @@ describe("bulk_import_orders", () => {
 
   it("end to end: the local queue delivers the batch, and get_import_status reports imported and failed rows", { timeout: 60_000 }, async () => {
     const csv = [header, good(1), "2026-05-02,Nobody Ltd,Tea 1kg,1", good(2), "2026-13-40,Beta Stores,Tea 1kg,1", good(3)].join("\n");
-    const started = await callTool(token, "bulk_import_orders", { csv });
+    const started = await callConfirmed(token, "bulk_import_orders", { csv });
     const importId = (started.result?.structuredContent as { import_id: string }).import_id;
 
     let detail: { status: string; imported: number; failed: number; finished: boolean; failed_rows: { row: number; reason: string }[] } | undefined;

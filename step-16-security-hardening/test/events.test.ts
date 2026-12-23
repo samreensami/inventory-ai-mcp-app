@@ -6,7 +6,7 @@ import { eventMessages } from "../src/events/publish";
 import { checkWebhookUrl, deliverWebhook, isPrivateAddress, newWebhookSecret, signWebhook } from "../src/events/webhook";
 import worker from "../src/index";
 import { ownerOf, userStateFor } from "../src/state/client";
-import { type TestUser, addMember, callTool, createUser, removeMember, tokenFor } from "./helpers";
+import { type TestUser, addMember, callTool, createUser, removeMember, tokenFor, callConfirmed } from "./helpers";
 import { ownerSql } from "./owner-db";
 import { seedFixture } from "./sales-fixture";
 
@@ -116,7 +116,7 @@ describe("the transactional outbox", () => {
     const company = await createUser("Events company C");
     await seedFixture(company.orgId);
     const token = await tokenFor(company);
-    expect((await callTool(token, "update_company_settings", { sales_threshold: 1 })).result?.isError).toBeFalsy();
+    expect((await callConfirmed(token, "update_company_settings", { sales_threshold: 1 })).result?.isError).toBeFalsy();
     expect((await callTool(token, "create_order", ORDER)).result?.isError).toBeFalsy();
     expect((await outbox(company.orgId)).map((r) => r.name)).toEqual(["order.created"]);
   });
@@ -223,7 +223,7 @@ describe("delivery", () => {
     const leaver = await createUser("Events leaver 2");
     await addMember(leaver, alpha.orgId, "member");
     await subscribe(leaver, alpha.orgId, ["order.created", "sales.threshold_reached"]);
-    const body = await callTool(alphaToken, "remove_member", { email: leaver.email });
+    const body = await callConfirmed(alphaToken, "remove_member", { email: leaver.email });
     expect(body.result?.isError).toBeFalsy();
     const owner = ownerOf({ orgId: alpha.orgId, userId: leaver.userId });
     expect(await userStateFor(owner).listSubscriptions(owner)).toEqual([]);

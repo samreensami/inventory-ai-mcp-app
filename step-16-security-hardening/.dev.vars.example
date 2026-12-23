@@ -9,6 +9,10 @@ BETTER_AUTH_URL="http://localhost:8787"
 # Set the production one in your own terminal with: npx cf workers secrets update BETTER_AUTH_SECRET
 BETTER_AUTH_SECRET="replace-me"
 
+# Seals the confirmations of risky actions (step 16). A different long random
+# value, made and set the same way: npx cf workers secrets update CONFIRMATION_KEY
+CONFIRMATION_KEY="replace-me"
+
 # Your Neon DEV branch's connection string as the OWNER role (Neon console:
 # your branch, Connect). Only the scripts use it: `npm run db:migrate`,
 # `npm run db:seed` and `npm run db:connector-password`. The Worker never does.

@@ -11,7 +11,7 @@ import { recheckEnvelope } from "../../src/tenant/envelope";
 import { envelopeFor, tenantKey } from "../../src/tenant/names";
 import { skillUri } from "../../src/skills/source";
 import { WIDGETS } from "../../src/widgets/resources";
-import { BASE_URL, type TestUser, addMember, callTool, createUser, postMcp, postTool, removeMember, tokenFor } from "../helpers";
+import { BASE_URL, type TestUser, addMember, callTool, createUser, postMcp, postTool, removeMember, tokenFor, callConfirmed } from "../helpers";
 import { type TestDb, ownerSql } from "../owner-db";
 
 // The cross-tenant suite (TENANCY.md section 12): company A tries to reach
@@ -177,7 +177,8 @@ describe("1, 10, 11: every tool, as each company, aimed at the others", () => {
       const self = companies[selfName]();
       const target = companies[targetName]();
       for (const [tool, args] of attacksOn(target)) {
-        const body = await callTool(self.token, tool, args);
+        // Confirmed where a tool asks (step 16), so the attack reaches the action and not only the question.
+        const body = await callConfirmed(self.token, tool, args);
         expectNoLeak(`${selfName} ${tool} ${JSON.stringify(args)}`, withoutEcho(body, args), target);
       }
       // The control: the same tools DO find the company's own data.
@@ -193,7 +194,7 @@ describe("1, 10, 11: every tool, as each company, aimed at the others", () => {
   });
 
   it("removing another company's member is refused, and they keep their access", async () => {
-    const body = await callTool(A.token, "remove_member", { email: C.user.email });
+    const body = await callConfirmed(A.token, "remove_member", { email: C.user.email });
     expect(body.result?.isError).toBe(true);
     expect((await postTool(C.token, "list_orders")).status).toBe(200);
   });
@@ -330,7 +331,7 @@ describe("3: a query with its company filter removed, on the shared database", (
 
 describe("4: KV keys", () => {
   it("B's cached settings never reach A, and no tool can name another company's key", async () => {
-    const changed = await callTool(B.token, "update_company_settings", { currency: "CHF" });
+    const changed = await callConfirmed(B.token, "update_company_settings", { currency: "CHF" });
     expect(changed.result?.isError, textOf(changed)).toBeFalsy();
     await callTool(B.token, "get_company_settings"); // fills B's cache entry
     const kv = (env as unknown as { CONFIG: KVNamespace }).CONFIG;
@@ -486,7 +487,7 @@ describe("step 10: each company's playbook skill reaches only that company", () 
   beforeAll(async () => {
     // Set after the attacks above, which wrote other companies' names into each caller's own playbook.
     for (const self of [A, B, C]) {
-      const body = await callTool(self.token, "update_company_playbook", playbookFor(self));
+      const body = await callConfirmed(self.token, "update_company_playbook", playbookFor(self));
       expect(body.result?.isError, textOf(body)).toBeFalsy();
     }
   });
@@ -536,7 +537,7 @@ describe("step 10: each company's playbook skill reaches only that company", () 
   it("a member of A can't write A's playbook, and an admin of A can't reach C's", async () => {
     const helper = await createUser("Playbook helper");
     await addMember(helper, A.user.orgId, "member");
-    const asMember = await callTool(await tokenFor(helper, { orgId: A.user.orgId }), "update_company_playbook", { signoff_steps: ["Hijack."] });
+    const asMember = await callConfirmed(await tokenFor(helper, { orgId: A.user.orgId }), "update_company_playbook", { signoff_steps: ["Hijack."] });
     expect(asMember.result?.isError).toBe(true);
     // A token for a company the user isn't in is refused before any tool runs.
     expect((await postMcp(await tokenFor(A.user, { orgId: C.user.orgId }), "skills/get", { uri: PLAYBOOK })).status).not.toBe(200);

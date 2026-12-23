@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import { BASE_URL, type TestUser, addMember, callTool, createUser, postTool, tokenFor, expectMissingScope } from "../helpers";
+import { BASE_URL, type TestUser, addMember, callTool, createUser, postTool, tokenFor, expectMissingScope, callConfirmed } from "../helpers";
 import { ownerSql } from "../owner-db";
 
 // Instruction 5: company settings, members, invitations and switching. The
@@ -76,7 +76,7 @@ describe("company settings", () => {
   });
 
   it("an admin changes some settings; the rest stay; the change is stored in Neon with who made it", async () => {
-    const body = await callTool(await tokenFor(admin), "update_company_settings", { currency: "usd", sales_threshold: 50000 });
+    const body = await callConfirmed(await tokenFor(admin), "update_company_settings", { currency: "usd", sales_threshold: 50000 });
     expect(body.result?.isError, textOf(body)).toBeFalsy();
     expect(settingsOf(body)).toEqual({ currency: "USD", fiscal_year_start_month: 7, sales_threshold: 50000, monthly_sales_target: 0 });
     expect(await ownerSql(`SELECT currency, updated_by FROM company_settings WHERE org_id = $1`, [admin.orgId])).toEqual([
@@ -88,7 +88,7 @@ describe("company settings", () => {
   });
 
   it("a member can't change settings (403), and nothing changes", async () => {
-    const body = await callTool(await tokenFor(member, { orgId: admin.orgId }), "update_company_settings", { currency: "EUR" });
+    const body = await callConfirmed(await tokenFor(member, { orgId: admin.orgId }), "update_company_settings", { currency: "EUR" });
     expect(body.result?.isError).toBe(true);
     expect(textOf(body)).toContain("Forbidden (403)");
     expect(settingsOf(await callTool(await tokenFor(admin), "get_company_settings"))).toMatchObject({ currency: "USD" });
@@ -102,7 +102,7 @@ describe("company settings", () => {
   it("refuses bad values, and a call that changes nothing", async () => {
     const token = await tokenFor(admin);
     for (const args of [{}, { currency: "RUPEES" }, { fiscal_year_start_month: 13 }, { sales_threshold: -1 }]) {
-      expect((await callTool(token, "update_company_settings", args)).result?.isError, JSON.stringify(args)).toBe(true);
+      expect((await callConfirmed(token, "update_company_settings", args)).result?.isError, JSON.stringify(args)).toBe(true);
     }
   });
 
@@ -110,7 +110,7 @@ describe("company settings", () => {
     const key = `org:${admin.orgId}:settings`;
     await callTool(await tokenFor(admin), "get_company_settings");
     expect(await configKv.get(key, "json")).toMatchObject({ currency: "USD" });
-    await callTool(await tokenFor(admin), "update_company_settings", { fiscal_year_start_month: 1 });
+    await callConfirmed(await tokenFor(admin), "update_company_settings", { fiscal_year_start_month: 1 });
     expect(await configKv.get(key)).toBeNull();
     expect(settingsOf(await callTool(await tokenFor(admin), "get_company_settings"))).toMatchObject({ fiscal_year_start_month: 1 });
   });
@@ -131,7 +131,7 @@ describe("company settings", () => {
     await ownerSql(`UPDATE tenants SET tier = 'enterprise', database_binding = 'HYPERDRIVE_TENANT_NORTHWIND' WHERE org_id = $1`, [
       northwind.orgId,
     ]);
-    const body = await callTool(await tokenFor(northwind), "update_company_settings", { currency: "AED" });
+    const body = await callConfirmed(await tokenFor(northwind), "update_company_settings", { currency: "AED" });
     expect(body.result?.isError, textOf(body)).toBeFalsy();
     expect(await ownerSql(`SELECT currency FROM company_settings WHERE org_id = $1`, [northwind.orgId], "northwind")).toEqual([
       { currency: "AED" },
@@ -169,22 +169,22 @@ describe("invitations", () => {
   });
 
   it("an admin gets a link; inviting the same address again returns the same link", async () => {
-    const first = await callTool(await tokenFor(admin), "invite_member", { email: "New.Person@Example.com" });
+    const first = await callConfirmed(await tokenFor(admin), "invite_member", { email: "New.Person@Example.com" });
     expect(first.result?.isError, textOf(first)).toBeFalsy();
     expect(first.result?.structuredContent).toMatchObject({ email: "new.person@example.com", role: "member", already_invited: false });
     expect(textOf(first)).toContain("sends no email");
-    const again = await callTool(await tokenFor(admin), "invite_member", { email: "new.person@example.com" });
+    const again = await callConfirmed(await tokenFor(admin), "invite_member", { email: "new.person@example.com" });
     expect(again.result?.structuredContent).toMatchObject({ already_invited: true, accept_url: first.result?.structuredContent?.accept_url });
   });
 
   it("a member can't invite (403), and nothing is created", async () => {
-    const body = await callTool(await tokenFor(member, { orgId: admin.orgId }), "invite_member", { email: "x@example.com" });
+    const body = await callConfirmed(await tokenFor(member, { orgId: admin.orgId }), "invite_member", { email: "x@example.com" });
     expect(textOf(body)).toContain("Forbidden (403)");
     expect((await env.AUTH_DB.prepare(`SELECT 1 FROM "invitation" WHERE "email" = 'x@example.com'`).all()).results).toEqual([]);
   });
 
   it("refuses to invite someone who is already a member", async () => {
-    const body = await callTool(await tokenFor(admin), "invite_member", { email: member.email });
+    const body = await callConfirmed(await tokenFor(admin), "invite_member", { email: member.email });
     expect(body.result?.isError).toBe(true);
     expect(textOf(body)).toContain("already a member");
   });
@@ -193,7 +193,7 @@ describe("invitations", () => {
     const invitee = await createUser("Invitee");
     const wrongPerson = await createUser("Someone else");
     await markEmailVerified(wrongPerson);
-    const id = invitationIdFrom(await callTool(await tokenFor(admin), "invite_member", { email: invitee.email }));
+    const id = invitationIdFrom(await callConfirmed(await tokenFor(admin), "invite_member", { email: invitee.email }));
 
     // Someone else, even verified, is refused.
     expect((await acceptAs(await signIn(wrongPerson), id)).status).toBe(403);
@@ -214,7 +214,7 @@ describe("invitations", () => {
   it("the invitation page asks a stranger to sign in, and shows the company only to the invited person", async () => {
     const invitee = await createUser("Page invitee");
     await markEmailVerified(invitee);
-    const id = invitationIdFrom(await callTool(await tokenFor(admin), "invite_member", { email: invitee.email }));
+    const id = invitationIdFrom(await callConfirmed(await tokenFor(admin), "invite_member", { email: invitee.email }));
     const url = `${BASE_URL}/accept-invitation?id=${id}`;
 
     const anonymous = await (await exports.default.fetch(new Request(url))).text();
@@ -240,7 +240,7 @@ describe("remove_member", () => {
     const leaverToken = await tokenFor(leaver, { orgId: admin.orgId });
     expect((await postTool(leaverToken, "list_orders", {})).status).toBe(200);
 
-    const body = await callTool(await tokenFor(admin), "remove_member", { email: leaver.email });
+    const body = await callConfirmed(await tokenFor(admin), "remove_member", { email: leaver.email });
     expect(body.result?.isError, textOf(body)).toBeFalsy();
     expect((await postTool(leaverToken, "list_orders", {})).status).toBe(401);
     // Their own account and personal company are untouched.
@@ -249,15 +249,15 @@ describe("remove_member", () => {
 
   it("can't remove yourself", async () => {
     const admin = await createUser("Lonely admin");
-    const body = await callTool(await tokenFor(admin), "remove_member", { email: admin.email });
+    const body = await callConfirmed(await tokenFor(admin), "remove_member", { email: admin.email });
     expect(textOf(body)).toContain("can't remove yourself");
   });
 
   it("can't touch another company's member, and says the same as for a stranger", async () => {
     const admin = await createUser("Admin A");
     const elsewhere = await createUser("Member of B only");
-    const forElsewhere = await callTool(await tokenFor(admin), "remove_member", { email: elsewhere.email });
-    const forNobody = await callTool(await tokenFor(admin), "remove_member", { email: "no-such-person@example.com" });
+    const forElsewhere = await callConfirmed(await tokenFor(admin), "remove_member", { email: elsewhere.email });
+    const forNobody = await callConfirmed(await tokenFor(admin), "remove_member", { email: "no-such-person@example.com" });
     expect(forElsewhere.result?.isError).toBe(true);
     expect(textOf(forElsewhere).replace(elsewhere.email, "X")).toBe(textOf(forNobody).replace("no-such-person@example.com", "X"));
     // They are still in their own company.
@@ -270,7 +270,7 @@ describe("remove_member", () => {
     const target = await createUser("Target");
     await addMember(member, admin.orgId, "member");
     await addMember(target, admin.orgId, "member");
-    const body = await callTool(await tokenFor(member, { orgId: admin.orgId }), "remove_member", { email: target.email });
+    const body = await callConfirmed(await tokenFor(member, { orgId: admin.orgId }), "remove_member", { email: target.email });
     expect(textOf(body)).toContain("Forbidden (403)");
     expect((await postTool(await tokenFor(target, { orgId: admin.orgId }), "list_orders", {})).status).toBe(200);
   });

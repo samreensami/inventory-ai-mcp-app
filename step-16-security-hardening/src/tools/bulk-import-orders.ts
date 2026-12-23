@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
+import { CONFIRM_NOTE, confirm, confirmationToken, quote } from "../confirm/confirm";
 import { forTenant } from "../db/tenant";
 import { parseImportCsv } from "../imports/csv";
 import { CSV_COLUMNS, MAX_CSV_CHARS, MAX_ROWS } from "../imports/message";
@@ -27,6 +28,7 @@ const inputSchema = z.strictObject({
         `product is the product's exact name; quantity is 1 to 10000. Quote a value that contains a comma. ` +
         `At most ${MAX_ROWS} rows and ${MAX_CSV_CHARS} characters.`,
     ),
+  confirmation_token: confirmationToken,
 });
 
 const outputSchema = z.object({
@@ -49,7 +51,8 @@ export function registerBulkImportOrders(server: McpServer): void {
         "imported; rows that fail (unknown customer, bad date) are reported with their row number and reason, and the rest " +
         "still import. Row numbers count data rows from 1, not the header. Call get_import_status with the import_id to see " +
         "progress. Only call it once per file, when the user has asked to import it: calling it again imports the rows again. " +
-        "For one or two orders, use create_order instead.",
+        "For one or two orders, use create_order instead." +
+        CONFIRM_NOTE,
       inputSchema,
       outputSchema,
       annotations: {
@@ -61,7 +64,7 @@ export function registerBulkImportOrders(server: McpServer): void {
         openWorldHint: false,
       },
     },
-    async ({ csv }, ctx) => {
+    async ({ csv, confirmation_token }, ctx) => {
       const tenant = requireTenant(ctx);
       const limited = await checkWriteLimit(tenant);
       if (limited) return limited;
@@ -70,6 +73,19 @@ export function registerBulkImportOrders(server: McpServer): void {
 
       const parsed = parseImportCsv(csv);
       if (!parsed.ok) return toolError(`Nothing was imported. ${parsed.error}`);
+
+      // The PARSED rows, so the person sees what will be imported, not how the file happens to be laid out.
+      const preview = parsed.rows.slice(0, 5).map((row) => `- ${quote(row.fields.join(", "), 200)}`);
+      if (parsed.rows.length > 5) preview.push(`...and ${parsed.rows.length - 5} more`);
+      const answer = await confirm(ctx, {
+        tool: "bulk_import_orders",
+        args: { csv },
+        phrase: `IMPORT ${parsed.rows.length}`,
+        summary:
+          `Import ${parsed.rows.length} row(s) as new sales orders? This server has no tool that deletes orders, and importing the same file ` +
+          `twice records everything twice. The first rows:\n${preview.join("\n")}`,
+      }, confirmation_token);
+      if (answer) return answer;
 
       const importId = crypto.randomUUID();
       // The envelope comes from the verified tenant context, never from the CSV.

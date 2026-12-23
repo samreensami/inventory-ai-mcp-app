@@ -2,7 +2,8 @@ import { checkWriteLimit } from "../state/client";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
-import { settingsSchema, updateSettings } from "../company/settings";
+import { CONFIRM_NOTE, confirm, confirmationToken } from "../confirm/confirm";
+import { getSettings, settingsSchema, updateSettings } from "../company/settings";
 import { hasScope, requireTenant } from "../tenant/context";
 import { RETRY_READ, forbidden, missingScope, toolError } from "./errors";
 
@@ -36,6 +37,7 @@ const inputSchema = z
       .max(999_999_999_999)
       .optional()
       .describe("The company's sales target for a calendar month, in its currency. Reaching it sends the sales.threshold_reached event. 0 means none."),
+    confirmation_token: confirmationToken,
   })
   .refine((v) => v.currency !== undefined || v.fiscal_year_start_month !== undefined || v.sales_threshold !== undefined || v.monthly_sales_target !== undefined, {
     message: "Give at least one setting to change.",
@@ -53,7 +55,8 @@ export function registerUpdateCompanySettings(server: McpServer): void {
       description:
         "Change one or more of the signed-in user's company settings: currency, fiscal_year_start_month, sales_threshold (large orders) and monthly_sales_target. " +
         "Settings you leave out stay as they are. Only company admins may use it; for anyone else it returns a 403 error, " +
-        "so don't retry it for members. Confirm the new values with the user before calling it.",
+        "so don't retry it for members." +
+        CONFIRM_NOTE,
       inputSchema,
       outputSchema,
       annotations: {
@@ -65,7 +68,7 @@ export function registerUpdateCompanySettings(server: McpServer): void {
         openWorldHint: false,
       },
     },
-    async (changes, ctx) => {
+    async ({ confirmation_token, ...changes }, ctx) => {
       const tenant = requireTenant(ctx);
       // Step 11: at most 20 write calls per user per minute (src/state/client.ts).
       const limited = await checkWriteLimit(tenant);
@@ -79,6 +82,23 @@ export function registerUpdateCompanySettings(server: McpServer): void {
         );
       }
       if (!hasScope(tenant, "company:admin")) return missingScope("company:admin", "change company settings");
+
+      let current;
+      try {
+        ({ settings: current } = await getSettings(tenant));
+      } catch {
+        return toolError(`The settings were not changed because the database did not respond. ${RETRY_READ}`);
+      }
+      const lines = Object.entries(changes)
+        .filter(([, value]) => value !== undefined)
+        .map(([name, value]) => `- ${name}: ${current[name as keyof typeof current]} becomes ${value}`);
+      const answer = await confirm(ctx, {
+        tool: "update_company_settings",
+        args: changes,
+        phrase: "CHANGE",
+        summary: `Change your company's settings, for everyone in it? The old values aren't kept.\n${lines.join("\n")}`,
+      }, confirmation_token);
+      if (answer) return answer;
 
       let settings;
       try {

@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { MAX_RULES } from "../src/search/split";
-import { type TestUser, addMember, callTool, createUser, postMcp, tokenFor, expectMissingScope, postTool } from "./helpers";
+import { type TestUser, addMember, callTool, createUser, postMcp, tokenFor, expectMissingScope, postTool, callConfirmed } from "./helpers";
 import { ownerSql } from "./owner-db";
 
 // Step 8, instruction 6: the admin-only add_policy_document tool. It splits a
@@ -32,7 +32,7 @@ beforeAll(async () => {
   northwindToken = await tokenFor(northwind);
 });
 
-const add = (token: string, document_id: string, text: string) => callTool(token, "add_policy_document", { document_id, text });
+const add = (token: string, document_id: string, text: string) => callConfirmed(token, "add_policy_document", { document_id, text });
 const errorText = (body: Awaited<ReturnType<typeof add>>) => (body.result?.isError ? (body.result.content?.[0]?.text ?? "") : "");
 
 describe("add_policy_document", () => {

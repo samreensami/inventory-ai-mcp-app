@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { forTenant } from "../src/db/tenant";
 import { findRun, readOrdersPage, recordRun, saveReport } from "../src/reports/store";
 import { reportPeriod } from "../src/tools/start-sales-report";
-import { type TestUser, addMember, callTool, createUser, postMcp, removeMember, tokenFor } from "./helpers";
+import { type TestUser, addMember, callTool, createUser, postMcp, removeMember, tokenFor, callConfirmed } from "./helpers";
 import { ownerSql } from "./owner-db";
 import { seedFixture } from "./sales-fixture";
 
@@ -109,7 +109,7 @@ describe("a report run, start to publish", () => {
     expect(ready.report?.top_customers.map((c) => [c.customer, c.revenue])).toEqual([["Alpha Traders", 710], ["Gamma Mart", 200], ["Beta Stores", 100]]);
 
     // A member can't approve.
-    const asMember = await callTool(memberToken, "approve_report", { run_id: runId });
+    const asMember = await callConfirmed(memberToken, "approve_report", { run_id: runId });
     expect(asMember.result?.content?.[0]?.text).toContain("Forbidden (403)");
 
     // Another company's admin can neither see nor approve it: the same "not found" as a missing run.
@@ -121,7 +121,7 @@ describe("a report run, start to publish", () => {
       expect(JSON.stringify(body)).not.toContain("1010");
     }
 
-    const approved = await callTool(ownerToken, "approve_report", { run_id: runId });
+    const approved = await callConfirmed(ownerToken, "approve_report", { run_id: runId });
     expect(approved.result?.isError, approved.result?.content?.[0]?.text).toBeFalsy();
     await instance!.waitForStatus("complete");
     const done = await status(memberToken, runId);
@@ -177,7 +177,7 @@ describe("authority at run time: rights are re-checked right before publishing",
     const [instance] = await workflow.get();
     await instance!.waitForStepResult({ name: "compute totals" });
 
-    const approved = await callTool(await tokenFor(approver, { orgId: owner.orgId }), "approve_report", { run_id: runId });
+    const approved = await callConfirmed(await tokenFor(approver, { orgId: owner.orgId }), "approve_report", { run_id: runId });
     expect(approved.result?.isError, approved.result?.content?.[0]?.text).toBeFalsy();
     await change();
 

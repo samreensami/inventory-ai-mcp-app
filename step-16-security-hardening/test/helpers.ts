@@ -93,6 +93,8 @@ export async function postMcp(
   method: string,
   params: Record<string, unknown> = {},
   name?: string,
+  /** The client's capabilities. { elicitation: {} } is a client that can show forms. */
+  capabilities: Record<string, unknown> = {},
 ): Promise<Response> {
   return exports.default.fetch(
     new Request(MCP_URL, {
@@ -114,7 +116,7 @@ export async function postMcp(
           ...params,
           _meta: {
             "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
-            "io.modelcontextprotocol/clientCapabilities": {},
+            "io.modelcontextprotocol/clientCapabilities": capabilities,
           },
         },
       }),
@@ -141,4 +143,19 @@ export async function expectMissingScope(response: Response, scope: string): Pro
   expect(challenge).toContain('error="insufficient_scope"');
   expect(/ scope="([^"]*)"/.exec(challenge)?.[1]?.split(" ")).toContain(scope);
   expect(challenge).toContain(`resource_metadata="${BASE_URL}/.well-known/oauth-protected-resource/mcp"`);
+}
+
+/** The confirmation_token in a two-call answer (src/confirm/confirm.ts), if there is one. */
+export function tokenIn(body: ToolBody): string | undefined {
+  return /minutes\): (v1\.\S+)$/.exec(body.result?.content?.[0]?.text ?? "")?.[1];
+}
+
+/**
+ * Step 16: calls a tool that needs confirming, as a client without forms does
+ * after the user says yes. If the first call was refused outright, returns that.
+ */
+export async function callConfirmed(token: string, name: string, args: Record<string, unknown> = {}): Promise<ToolBody> {
+  const first = await callTool(token, name, args);
+  const confirmation_token = tokenIn(first);
+  return confirmation_token === undefined ? first : callTool(token, name, { ...args, confirmation_token });
 }

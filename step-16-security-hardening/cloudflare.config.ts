@@ -44,6 +44,9 @@ export default defineConfig({
       // the value is set with `npx cf workers secrets update BETTER_AUTH_SECRET`
       // (run in your own terminal) and locally in .dev.vars, never here.
       BETTER_AUTH_SECRET: bindings.secret(),
+      // Step 16: seals the confirmations of risky actions (src/confirm/confirm.ts).
+      // Its own key, set the same way: `npx cf workers secrets update CONFIRMATION_KEY`.
+      CONFIRMATION_KEY: bindings.secret(),
 
       // Better Auth's database: users, sessions, companies, members and OAuth
       // clients. Auth data only; business data never goes in D1. Its own

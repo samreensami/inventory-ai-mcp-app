@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
+import { CONFIRM_NOTE, confirm, confirmationToken } from "../confirm/confirm";
 import { forTenant } from "../db/tenant";
 import { sendApproval } from "../reports/runner";
 import { findRun } from "../reports/store";
@@ -15,6 +16,7 @@ import { forbidden, missingScope, readFailure, toolError } from "./errors";
 
 const inputSchema = z.strictObject({
   run_id: z.uuid().describe("The run_id of a report whose status is awaiting_approval (from get_report_status)."),
+  confirmation_token: confirmationToken,
 });
 
 const outputSchema = z.object({
@@ -30,9 +32,9 @@ export function registerApproveReport(server: McpServer): void {
       scopeChallenge: needsScope("company:admin"),
       description:
         "Approve a sales report of the signed-in user's company that is waiting for approval, so it is published. Only " +
-        "company admins may use it; for anyone else it returns a 403 error, so don't retry it for members. Confirm with the " +
-        "user first. Publishing happens a moment later, after the server re-checks both people's rights; call " +
-        "get_report_status to see the result.",
+        "company admins may use it; for anyone else it returns a 403 error, so don't retry it for members. Publishing " +
+        "happens a moment after that, once the server re-checks both people's rights; call get_report_status to see the result." +
+        CONFIRM_NOTE,
       inputSchema,
       outputSchema,
       annotations: {
@@ -44,7 +46,7 @@ export function registerApproveReport(server: McpServer): void {
         openWorldHint: false,
       },
     },
-    async ({ run_id }, ctx) => {
+    async ({ run_id, confirmation_token }, ctx) => {
       const tenant = requireTenant(ctx);
       const limited = await checkWriteLimit(tenant);
       if (limited) return limited;
@@ -67,6 +69,14 @@ export function registerApproveReport(server: McpServer): void {
       if (run.status !== "awaiting_approval") {
         return toolError(`Report ${run_id} is ${run.status}, so there is nothing to approve. Call get_report_status for details.`);
       }
+
+      const answer = await confirm(ctx, {
+        tool: "approve_report",
+        args: { run_id },
+        phrase: "PUBLISH",
+        summary: `Approve the sales report for ${run.period_from} to ${run.period_to} (end not included, ID ${run_id}) and publish it to everyone in your company? It can't be unpublished here.`,
+      }, confirmation_token);
+      if (answer) return answer;
 
       try {
         // Who approved comes from the verified tenant context, never from input.

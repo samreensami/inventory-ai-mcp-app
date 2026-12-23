@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
+import { CONFIRM_NOTE, confirm, confirmationToken, quote } from "../confirm/confirm";
 import { forTenant } from "../db/tenant";
 import { embedderFor } from "../search/embed";
 import { MAX_DOCUMENT_LENGTH, MAX_RULES, splitPolicy } from "../search/split";
@@ -28,6 +29,7 @@ const inputSchema = z.strictObject({
       'The whole document: a title line such as "# Discounts", then one numbered rule per line ("1. ...", "2. ..."). ' +
         `At most ${MAX_RULES} rules and ${MAX_DOCUMENT_LENGTH} characters. Lines that aren't numbered rules are kept out of search.`,
     ),
+  confirmation_token: confirmationToken,
 });
 
 const outputSchema = z.object({
@@ -49,8 +51,9 @@ export function registerAddPolicyDocument(server: McpServer): void {
         "Add a sales policy document to the signed-in user's company, or replace the one with the same document_id, so " +
         "search_sales_policy can find and cite its rules. The text is a title line and numbered rules; each rule becomes " +
         "one searchable passage, cited by its line. Replacing drops every rule of the old version at once. Only company " +
-        "admins may use it; for anyone else it returns a 403 error, so don't retry it for members. Show the user the " +
-        "rules and confirm before calling it, and use the user's own policy text: never write or change rules yourself.",
+        "admins may use it; for anyone else it returns a 403 error, so don't retry it for members. Use the " +
+        "user's own policy text: never write or change rules yourself." +
+        CONFIRM_NOTE,
       inputSchema,
       outputSchema,
       annotations: {
@@ -62,7 +65,7 @@ export function registerAddPolicyDocument(server: McpServer): void {
         openWorldHint: false,
       },
     },
-    async ({ document_id, text }, ctx) => {
+    async ({ document_id, text, confirmation_token }, ctx) => {
       const tenant = requireTenant(ctx);
       // Step 11: at most 20 write calls per user per minute (src/state/client.ts).
       const limited = await checkWriteLimit(tenant);
@@ -82,6 +85,18 @@ export function registerAddPolicyDocument(server: McpServer): void {
       } catch (error) {
         return toolError(`The document was not saved: ${error instanceof Error ? error.message : String(error)}`);
       }
+
+      // Step 16: the person sees every rule that search will cite, then confirms.
+      const answer = await confirm(ctx, {
+        tool: "add_policy_document",
+        args: { document_id, text },
+        phrase: document_id,
+        summary:
+          `Save the sales policy ${quote(doc.title)} as ${document_id}? If your company already has a policy with that ID, this one replaces ` +
+          `it and the old text isn't kept. Everyone's assistant will quote these ${doc.passages.length} rule(s):\n` +
+          doc.passages.map((p) => `- ${quote(p.content, 1000)}`).join("\n"),
+      }, confirmation_token);
+      if (answer) return answer;
 
       // 2. Embed, before the transaction opens, so no connection waits on Workers AI.
       const embedder = embedderFor(env);

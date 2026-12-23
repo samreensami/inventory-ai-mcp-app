@@ -34,6 +34,7 @@ export default defineConfig(async () => {
           bindings: {
             BETTER_AUTH_URL: "http://localhost:8787",
             BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-000",
+            CONFIRMATION_KEY: "test-only-confirmation-key-not-used-anywhere-else",
             // The test embedder (test-lexicon-v1) instead of bge-m3: same
             // numbers every run, no network (src/search/embed.ts).
             EMBEDDINGS: "test",

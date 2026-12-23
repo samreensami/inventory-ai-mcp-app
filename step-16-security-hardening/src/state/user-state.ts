@@ -64,6 +64,9 @@ export type EventAcceptance =
 /** How long a delivered event ID is remembered: far longer than any queue retry. */
 export const SEEN_EVENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** How long a used confirmation is remembered. They expire after 5 minutes. */
+export const USED_CONFIRMATION_TTL_MS = 60 * 60 * 1000;
+
 export type WriteSlot = { allowed: true } | { allowed: false; retryAfterSeconds: number };
 
 export type DraftChange = { ok: true; draft: Draft } | { ok: false; reason: string };
@@ -109,6 +112,7 @@ export class UserState extends DurableObject<Env> {
         CREATE TABLE IF NOT EXISTS event_subscriptions (
           name TEXT PRIMARY KEY, webhook_url TEXT, webhook_secret TEXT, subscribed_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS seen_events (event_id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS used_confirmations (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS threshold_sent (month TEXT PRIMARY KEY, threshold REAL NOT NULL, at INTEGER NOT NULL);
       `);
     });
@@ -145,6 +149,19 @@ export class UserState extends DurableObject<Env> {
     }
     this.sql.exec("INSERT INTO write_calls (at) VALUES (?)", now);
     return { allowed: true };
+  }
+
+  // -------------------------------------------------------------------------
+  // Step 16: one confirmation is good for one action (src/confirm/confirm.ts).
+
+  /** True the first time a confirmation is used, false on any repeat. */
+  async useConfirmation(owner: Owner, id: string, now: number = Date.now()): Promise<boolean> {
+    this.checkOwner(owner);
+    // Kept far longer than a confirmation lives, so an ID is never forgotten while its seal is still good.
+    this.sql.exec("DELETE FROM used_confirmations WHERE at <= ?", now - USED_CONFIRMATION_TTL_MS);
+    if (this.sql.exec("SELECT 1 FROM used_confirmations WHERE id = ?", id).toArray().length > 0) return false;
+    this.sql.exec("INSERT INTO used_confirmations (id, at) VALUES (?, ?)", id, now);
+    return true;
   }
 
   // -------------------------------------------------------------------------

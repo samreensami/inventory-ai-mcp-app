@@ -52,6 +52,22 @@ export interface Invitation {
   existing: boolean;
 }
 
+/** Throws if `email` already belongs to the CALLER's company. (Looked up only inside it.) */
+export async function checkInvitable(ctx: Pick<TenantContext, "orgId">, email: string): Promise<void> {
+  const db = await adapter();
+  const address = email.trim().toLowerCase();
+  const user = await db.findOne<{ id: string }>({ model: "user", where: [{ field: "email", value: address }] });
+  if (!user) return;
+  const member = await db.findOne({
+    model: "member",
+    where: [
+      { field: "organizationId", value: ctx.orgId },
+      { field: "userId", value: user.id },
+    ],
+  });
+  if (member) throw new MemberError(`${address} is already a member of your company.`);
+}
+
 /**
  * Invites `email` into the CALLER's company. The server sends no email: the
  * admin passes the link on, and only a signed-in user whose VERIFIED email is
@@ -65,18 +81,7 @@ export async function inviteMember(
   const db = await adapter();
   const address = email.trim().toLowerCase();
 
-  // Already in this company? (Looked up only inside the caller's company.)
-  const user = await db.findOne<{ id: string }>({ model: "user", where: [{ field: "email", value: address }] });
-  if (user) {
-    const member = await db.findOne({
-      model: "member",
-      where: [
-        { field: "organizationId", value: ctx.orgId },
-        { field: "userId", value: user.id },
-      ],
-    });
-    if (member) throw new MemberError(`${address} is already a member of your company.`);
-  }
+  await checkInvitable(ctx, address);
 
   // An open invitation for the same address: return it rather than stack up copies.
   const open = await db.findMany<{ id: string; role: string | null; expiresAt: Date; status: string }>({
@@ -112,11 +117,11 @@ export async function inviteMember(
   return { id: created.id, email: address, role, expiresAt: expiresAt.toISOString(), existing: false };
 }
 
-/**
- * Removes the member with `email` from the CALLER's company. Their next call
- * is refused, because /mcp checks membership on every request.
- */
-export async function removeMember(ctx: Pick<TenantContext, "orgId" | "userId">, email: string): Promise<{ email: string; role: Role; userId: string }> {
+/** The member of the CALLER's company that remove_member may remove, or a MemberError that says why not. Changes nothing. */
+export async function findRemovable(
+  ctx: Pick<TenantContext, "orgId" | "userId">,
+  email: string,
+): Promise<{ memberId: string; email: string; role: Role; userId: string }> {
   const db = await adapter();
   const address = email.trim().toLowerCase();
   // The same answer whether the person doesn't exist at all or belongs only to
@@ -136,16 +141,26 @@ export async function removeMember(ctx: Pick<TenantContext, "orgId" | "userId">,
     ],
   });
   if (!member) throw notHere;
+  const roles = member.role.split(",").map((r) => r.trim());
+  return { memberId: member.id, email: address, role: roles.includes("admin") || roles.includes("owner") ? "admin" : "member", userId: user.id };
+}
+
+/**
+ * Removes the member with `email` from the CALLER's company. Their next call
+ * is refused, because /mcp checks membership on every request.
+ */
+export async function removeMember(ctx: Pick<TenantContext, "orgId" | "userId">, email: string): Promise<{ email: string; role: Role; userId: string }> {
+  const db = await adapter();
+  const member = await findRemovable(ctx, email);
 
   // Delete by the row's own ID AND the company, so this can only ever remove
   // a membership of the caller's company.
   await db.delete({
     model: "member",
     where: [
-      { field: "id", value: member.id },
+      { field: "id", value: member.memberId },
       { field: "organizationId", value: ctx.orgId },
     ],
   });
-  const roles = member.role.split(",").map((r) => r.trim());
-  return { email: address, role: roles.includes("admin") || roles.includes("owner") ? "admin" : "member", userId: user.id };
+  return { email: member.email, role: member.role, userId: member.userId };
 }

@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
+import { CONFIRM_NOTE, confirm, confirmationToken, quote } from "../confirm/confirm";
 import { DatabaseUnavailableError, RecoverableError, forTenant } from "../db/tenant";
 import { createOrder } from "../sales/orders";
 import { recordOrderEvents } from "../events/outbox";
@@ -119,8 +120,9 @@ export function registerDraftTools(server: McpServer): void {
       scopeChallenge: needsScope("sales:write"),
       description:
         "Throw away the user's draft order without saving it. Only call it when the user asks to discard or start over: " +
-        "the draft can't be recovered.",
-      inputSchema: z.strictObject({}),
+        "the draft can't be recovered." +
+        CONFIRM_NOTE,
+      inputSchema: z.strictObject({ confirmation_token: confirmationToken }),
       outputSchema: z.object({ cleared: z.boolean() }),
       annotations: {
         readOnlyHint: false,
@@ -131,11 +133,28 @@ export function registerDraftTools(server: McpServer): void {
         openWorldHint: false,
       },
     },
-    async (_args, ctx) => {
+    async ({ confirmation_token }, ctx) => {
       const tenant = requireTenant(ctx);
       const limited = await checkWriteLimit(tenant);
       if (limited) return limited;
       if (!hasScope(tenant, "sales:write")) return missingScope("sales:write", "clear draft orders");
+      let draft;
+      try {
+        draft = await userStateFor(tenant).viewDraft(ownerOf(tenant));
+      } catch {
+        return toolError(STATE_DOWN);
+      }
+      if (draft) {
+        const answer = await confirm(ctx, {
+          tool: "clear_draft",
+          // Which draft, too: a yes for one draft must not throw away the next one.
+          args: { draft_id: draft.draft_id },
+          phrase: "CLEAR",
+          summary: `Throw away your draft order${draft.customer ? ` for ${quote(draft.customer)}` : ""}, with ${draft.items.length} product(s)? It can't be recovered.`,
+        }, confirmation_token);
+        if (answer) return answer;
+      }
+
       let result;
       try {
         result = await userStateFor(tenant).clearDraft(ownerOf(tenant));

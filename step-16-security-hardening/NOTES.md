@@ -25,14 +25,24 @@ Route: FDE Hackathon
 - **A token with more than one audience is refused**, since another server on the list could replay it here.
 - **App registration without signing in stays on.** Turning it off would block clients that have no other way to register. The consent page now shows where the access goes, which is the protection against a fake app. The remaining risk is recorded as accepted in `SECURITY.md` (R3).
 
+### Confirmations (instruction 4, 2026-12-23)
+
+- **Nine actions now ask first** (`src/confirm/confirm.ts`): a form where the app can show one, two calls where it can't. `create_order` and `submit_draft` don't, because they are everyday work and the order form already has a Place order button.
+- **Our bind function puts in:** company, user, app, tool, mode (form or two calls) and every argument. The SDK's codec binds only what we give it.
+- **Used once:** the codec can't tell a repeat from a first use, so the person's Durable Object remembers used confirmations. This matters most for imports, where a repeat would record every order twice.
+- **Its own key, `CONFIRMATION_KEY`,** separate from `BETTER_AUTH_SECRET`, so a leak of one doesn't break the other.
+- **What the person types comes from the action** (the email, the host, `IMPORT 120`), so a form can't be clicked through without reading.
+- **Asking costs one of the 20 changes a minute,** so a person can make at most 10 confirmed changes a minute.
+
 ### Still to do by hand
 
-- Set the production `BETTER_AUTH_SECRET` in my own terminal, then deploy.
+- Set the production `BETTER_AUTH_SECRET` and `CONFIRMATION_KEY` (two different random values) in my own terminal, then deploy.
 - Sign up again (the new D1 has no users), create the companies, and register them in the shared `tenants` table with sample orders.
 
 ### Tests
 
 - After the copy: `npm run typecheck` passes and all 599 tests pass (27 files), run in two halves.
 - After instruction 3: `npm run typecheck` passes and all 631 tests pass (28 files), in one run. `test/tool-scopes.test.ts` is new, and eight older tests now expect a real HTTP 403.
+- After instruction 4: `npm run typecheck` passes and all 662 tests pass (29 files), in one run. `test/confirm.test.ts` is new. An earlier full run failed on time limits in `imports` and `cross-tenant`; both passed alone and in the next full run.
 - **A bug from step 15, found by a test that failed only sometimes:** `list_recent_events` sorted event numbers as text, so event 100 came before 99 and the next call repeated events already shown. Fixed here in `src/events/outbox.ts`, with a test that always hits the case. Step 15 still has it.
 - Running the halves at the same time failed: both alter the same Postgres role during setup, and the 5-second statement-timeout test in `router.test.ts` ran over its limit under load. Each passes when run without the other.

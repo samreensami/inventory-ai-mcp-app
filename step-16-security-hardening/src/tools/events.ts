@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
+import { CONFIRM_NOTE, confirm, confirmationToken } from "../confirm/confirm";
 import { forTenant } from "../db/tenant";
 import { listRecentEvents } from "../events/outbox";
 import { EVENT_NAMES, suggestedNextStep } from "../events/types";
@@ -45,7 +46,9 @@ export function registerEventTools(server: McpServer): void {
         "Optionally give an https webhook URL on the public internet to have each event POSTed there as JSON " +
         "({ eventId, name, timestamp, data }); without one, read events with list_recent_events. The result then holds " +
         "webhook_secret, shown once: give it to the user to verify each POST's webhook-signature (Standard Webhooks). " +
-        "Subscribing again replaces the webhook and its secret for those events. Only call it when the user asks to be told about these events.",
+        "Subscribing again replaces the webhook and its secret for those events. Only call it when the user asks to be told about these events. Without a webhook it subscribes at once. " +
+        "With a webhook:" +
+        CONFIRM_NOTE,
       inputSchema: z.strictObject({
         events: z.array(eventName).min(1).max(EVENT_NAMES.length).describe("Which events to subscribe to."),
         webhook_url: z
@@ -54,12 +57,13 @@ export function registerEventTools(server: McpServer): void {
           .max(2000)
           .optional()
           .describe("Optional https URL to POST each event to. Private, local and redirecting addresses are refused."),
+        confirmation_token: confirmationToken,
       }),
       outputSchema: z.object({ subscriptions: z.array(subscriptionSchema), webhook_secret: z.string().nullable() }),
       // Not idempotent: each call with a webhook makes a new signing secret.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    async ({ events, webhook_url }, ctx) => {
+    async ({ events, webhook_url, confirmation_token }, ctx) => {
       const tenant = requireTenant(ctx);
       const limited = await checkWriteLimit(tenant);
       if (limited) return limited;
@@ -69,6 +73,17 @@ export function registerEventTools(server: McpServer): void {
         const check = await checkWebhookUrl(webhook_url);
         if (!check.ok) return toolError(`Not subscribed. ${check.reason}`);
         url = check.url.toString();
+        // Step 16: from here on, data leaves the company with no further call,
+        // so the person must see the address. No "https://": a form shouldn't hold a clickable link.
+        const answer = await confirm(ctx, {
+          tool: "subscribe_to_events",
+          args: { events, webhook_url },
+          phrase: check.url.host,
+          summary:
+            `Send your company's events to an address OUTSIDE Stockroom? Every ${[...new Set(events)].join(" and ")} event will go to:\n` +
+            `${check.url.host}${check.url.pathname}${check.url.search}\nThat includes order totals and customer names, until you unsubscribe.`,
+        }, confirmation_token);
+        if (answer) return answer;
       }
       const secret = url ? newWebhookSecret() : null;
       const owner = ownerOf(tenant);
