@@ -286,6 +286,19 @@ describe("delivery", () => {
     });
   });
 
+  it("a webhook belongs to the person, not the app: it runs until they unsubscribe, from any app of theirs (S7)", async () => {
+    const owner = ownerOf(beta);
+    await userStateFor(owner).subscribeEvents(owner, ["order.created"], "https://hooks.example.org/x", newWebhookSecret());
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+    const publicDns = async () => ["93.184.216.34"];
+    // No app or token is involved in a delivery, so disconnecting one changes nothing.
+    expect(await fanOut(beta.orgId, syntheticEvent(), publicDns)).toMatchObject({ delivered: 1 });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect((await callTool(betaToken, "unsubscribe_from_events")).result?.isError).toBeFalsy();
+    await fanOut(beta.orgId, syntheticEvent(), publicDns);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
   it("remove_member also ends the removed person's subscriptions", async () => {
     const leaver = await createUser("Events leaver 2");
     await addMember(leaver, alpha.orgId, "member");

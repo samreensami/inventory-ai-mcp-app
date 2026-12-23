@@ -1,6 +1,6 @@
 # SECURITY.md: threat model for the Stockroom sales server (step 16)
 
-Written 2026-12-23, before any hardening, and updated as fixes land. **Done so far: instruction 3** (tokens and permissions: R4, most of R3, and parts of R1 and R11), **instruction 4** (confirmations: R2 and the rest of R1), **instruction 5** (stale authority, untrusted text and input checks: R5, R7 and R14) **and instruction 6** (audit log, limits, secrets and closed endpoints: R6, R9, R10, R11 and part of R12). Every other gap is still open. "Planned fix" means a later instruction of this step, and "planned test" means instruction 7. When a fix lands, its row changes to say so and names the passing test.
+Written 2026-12-23, before any hardening, and updated as fixes land. **Done so far: instruction 3** (tokens and permissions: R4, most of R3, and parts of R1 and R11), **instruction 4** (confirmations: R2 and the rest of R1), **instruction 5** (stale authority, untrusted text and input checks: R5, R7 and R14), **instruction 6** (audit log, limits, secrets and closed endpoints: R6, R9, R10, R11 and part of R12) **and instruction 7** (a test for every risk: [section 12](#12-every-risk-its-fix-and-its-proof)). Every other gap is still open. "Planned fix" means a later instruction of this step, and "planned test" means instruction 7. When a fix lands, its row changes to say so and names the passing test.
 
 **How each statement was checked**
 
@@ -82,20 +82,20 @@ The model itself is not an attacker, but it can't be trusted to refuse one. **An
 
 ## 5. Cross-tenant attacks
 
-This is R8. Each attack below is already stopped by at least one test. Instruction 7 reruns them and adds the planned ones.
+This is R8. Each attack below is stopped, and at least one test proves it.
 
-| # | Attack | What stops it | Existing test |
+| # | Attack | What stops it | Test |
 | --- | --- | --- | --- |
 | **T1** | **Guessed IDs.** A3 sends another company's order cursor, report, import or task ID | Every lookup runs under the caller's company, by query and by row-level security. Imports and tasks also need the same person. The answer matches the one for an ID that doesn't exist | [cross-tenant](test/tenancy/cross-tenant.test.ts) "guessed order IDs"; [tasks](test/tasks.test.ts) "another company's task ID gets the same answer as a missing one"; [imports](test/imports.test.ts) "get_import_status shows only the caller's own imports" |
 | **T2** | **Injected company names.** The model adds `org_id`, or names another company in an argument | No tool has a company or user field, and unknown fields are refused. The company comes only from the token | [context](test/tenancy/context.test.ts) "no tool accepts a company or user ID", "a tool argument that names another company is refused" |
 | **T3** | **Forged name parts.** An ID containing `:` is used to build another company's KV key or Durable Object name | `tenantKey` and `tenantObjectName` refuse `:`, spaces and control characters ([names.ts:19](src/tenant/names.ts)) | [names](test/tenancy/names.test.ts) "refuses a part that could forge another company's prefix" |
 | **T4** | **Shared caches.** One company's cached answer is served to another | KV keys start with the company; tool lists and skills are `private`; Hyperdrive query caching is **off** on both configs (checked 2026-12-23) | [cross-tenant](test/tenancy/cross-tenant.test.ts) "B's cached settings never reach A"; [skills](test/skills.test.ts) "privately and uncached" |
-| **T5** | **A forgotten filter.** A new query leaves out `org_id` | Row-level security is on and forced on every company table, and the connector role can't bypass it. With no company set, it returns nothing | [cross-tenant](test/tenancy/cross-tenant.test.ts) "row-level security alone still returns only A's rows"; [privileges](test/privileges.test.ts) |
+| **T5** | **A forgotten filter.** A new query leaves out `org_id` | Row-level security is on and forced on every company table, and the connector role can't bypass it. With no company set, it returns nothing | [cross-tenant](test/tenancy/cross-tenant.test.ts) "row-level security alone still returns only A's rows"; [privileges](test/privileges.test.ts) "is enabled AND forced on every table that has an org_id" |
 | **T6** | **A forged queue message** that names another company | The import must belong to that company **and** that person; an event is read from the named company's own outbox | [imports](test/imports.test.ts) "a message whose envelope names another company can't write"; [events](test/events.test.ts) "delivers nothing to that company" |
 | **T7** | **The wrong database.** A company's placement is missing or wrong | The server refuses with 503 and never falls back to the shared database | [cross-tenant](test/tenancy/cross-tenant.test.ts) "8: no tenants row means 503" |
 | **T8** | **A token for a company the person never joined** | Membership is read from D1 on every call | [cross-tenant](test/tenancy/cross-tenant.test.ts) "refused before any tool runs" |
 
-Two things remain for this step:
+Two related attacks:
 
 - **A confirmation replayed from another company.** **Defended** since instruction 4: the seal covers the company and the person. [confirm](test/confirm.test.ts) "replayed by a user from another company" and "by the same person, but in their other company".
 - **Text that crosses companies.** Someone from outside can choose a display name, accept an invitation and appear in `list_company_members` for that company's admin. No data leaks, but planted text does arrive (R7).
@@ -112,7 +112,7 @@ This is R5. Background work can run long after the person who started it was rem
 | **S4** | Report starter removed before publishing, or while a confirmation waits | **Defended.** Not published, or cancelled with a reason | [reports](test/reports.test.ts) "a starter removed between approval and publish"; [tasks](test/tasks.test.ts) "a user removed while the task waits for input" |
 | **S5** | Member removed before an event is delivered | **Defended.** The member list is read at delivery | [events](test/events.test.ts) "a removed member gets no events" |
 | **S6** | Member removed **while** an event is being delivered | **Defended** since instruction 5. Membership is read again for each person, after the DNS check and right before their POST ([consumer.ts](src/events/consumer.ts)). If they are gone, nothing is sent and their subscriptions end | [events](test/events.test.ts) "removed during the first delivery" and "removed during the DNS check"; both fail without the fix |
-| **S7** | Person disconnects the app, or its rights are reduced | **Accepted.** A webhook belongs to the person, not to the app that set it up. It sends until they unsubscribe or leave the company. Adding one needs `sales:write` and a confirmation that shows the address | Code |
+| **S7** | Person disconnects the app, or its rights are reduced | **Accepted.** A webhook belongs to the person, not to the app that set it up. It sends until they unsubscribe or leave the company. Adding one needs `sales:write` and a confirmation that shows the address | [events](test/events.test.ts) "a webhook belongs to the person, not the app" |
 | **S8** | Member removed through the sign-in HTTP endpoint instead of `remove_member` | **Defended** since instruction 5. A subscription older than the person's current membership is deleted instead of used, however they were removed | [events](test/events.test.ts) "removed some other way, then added again"; fails without the fix |
 | **S9** | Admin demoted while an event is being delivered | **Defended.** Members may receive events, so it correctly continues | [events](test/events.test.ts) "demoted from admin to member" |
 
@@ -138,7 +138,7 @@ A small window can't be closed completely: membership is in D1 and orders are in
 - **Fixed in instruction 4.** Adding a webhook asks the person first, in a form that shows the outside address and makes them type its host. Changing the address after they agree is refused ([confirm](test/confirm.test.ts) "subscribe_to_events: a webhook shows the outside address and registers nothing until confirmed").
 - **What is left.** In an app without forms, the two-call fallback applies (see R2).
 - **Recorded.** Since instruction 6, each of these calls leaves an audit record (R6).
-- **Planned test.** Injected text in a customer name doesn't create a webhook.
+- **Test of the whole attack.** Text planted in a customer name, obeyed by a fooled model, sets up no webhook ([untrusted](test/untrusted.test.ts) "can't send the company's orders to an outside webhook").
 
 ### R2. Powerful actions without an enforced confirmation
 
@@ -177,7 +177,7 @@ A small window can't be closed completely: membership is in D1 and orders are in
 - **What the SDK's `requireScopes` checks:** that the verified token's scopes include the ones we name, and nothing else. **What it leaves to us:** the token's signature, issuer, audience and expiry (`requireMcpAuth`), the person's membership and role (read from D1 on every request), which company's rows they reach (row-level security), and the `tasks/*` methods, which aren't tools. `tasks/update` and `tasks/cancel` therefore check `sales:write` themselves and answer with a JSON-RPC error, not an HTTP 403.
 - **Tests.** [tool-scopes](test/tool-scopes.test.ts): one 403 test for each of the 16 tools that need more than `sales:read`, a list that fails if a tool is added without a scope, "the first 401 asks for sales:read only", "an admin demoted after connecting is refused on the next call" and "a token meant for this server AND another is refused".
 - **What already works.** The role is read from D1 on every call, so an admin scope never makes a member an admin. Tokens last 1 hour (the library's default), and `/mcp` refuses tokens for another audience or issuer, expired or altered ones ([security](test/security.test.ts), [auth](test/auth.test.ts)).
-- **To check by hand (instruction 7).** Claude's documentation says it handles this 403 by asking the person for the extra permission. ChatGPT's documentation describes a different signal for single tools, so check there that a read-only connection can still be raised to `sales:write`.
+- **To check by hand.** Claude's documentation says it handles this 403 by asking the person for the extra permission. ChatGPT's documentation describes a different signal for single tools, so check there that a read-only connection can still be raised to `sales:write`.
 
 ### R5. Stale authority
 
@@ -272,7 +272,7 @@ COMMIT;
 - Claude, ChatGPT and their widget sandboxes: we can't control how they show a confirmation, or whether they approve calls automatically.
 - Attacks on local MCP servers, and on servers that sign in to a third party for the user, from the best-practices page. This server is remote and does neither.
 - A person who truly means harm and has the rights to do it. The audit log is the answer to that, not prevention.
-- Step 16 isn't deployed yet, so nothing here was tested on its live URL.
+- Step 16 was deployed on 2026-12-23. Checked on its live URL so far, without signing in: no token and a fake token get a 401 that asks for `sales:read` only, and five closed organization endpoints answer 404. Everything else here was proved by the tests, not on the live server.
 
 ## 9. Order of work
 
@@ -282,7 +282,7 @@ COMMIT;
 | 4. Confirmations (**done**) | R1, R2 | `remove_member`, admin invitations, webhooks |
 | 5. Input, stale authority, untrusted text (**done**) | R5, R7, R14 | S6: re-check before each webhook |
 | 6. Secrets, limits, audit (**done**) | R6, R9, R10, R11, R12 | Audit log |
-| 7. Tests | Every row, plus T1 to T8 and S1 to S8 | Cross-tenant suite stays green |
+| 7. Tests (**done**) | Every row, plus T1 to T8 and S1 to S8 | Cross-tenant suite stays green |
 
 ## 10. Sources
 
@@ -312,3 +312,25 @@ Rotate at once if a secret was ever committed, pasted into a chat or shown on a 
 4. If a token may have been stolen too, also delete the rows in `oauthRefreshToken`, so every app has to connect again.
 
 **The connector's password** is shared, because steps 11 to 16 use one Neon branch. `npm run db:connector-password -- --env-file .dev.vars.step-16` changes it for all of them at once. Each step's Hyperdrive config then fails until it is updated with `npm run hyperdrive:create -- --update <id>`. While earlier steps are being graded, do this only if the password has leaked. Northwind's database has its own password and its own file.
+
+## 12. Every risk, its fix and its proof
+
+Run them all with `npm test`. [threat-model.test.ts](test/threat-model.test.ts) reads this table and the ones in sections 5 and 6, and fails if a row names no test or quotes one that doesn't exist.
+
+| Risk | Fix | Proof |
+| --- | --- | --- |
+| **R1** | `subscribe_to_events` needs `sales:write`, and a webhook needs a confirmation that shows the address | [untrusted](test/untrusted.test.ts) "can't send the company's orders to an outside webhook"; [tool-scopes](test/tool-scopes.test.ts) "a refused subscription registers nothing"; [confirm](test/confirm.test.ts) "a webhook shows the outside address and registers nothing until confirmed" |
+| **R2** | Nine tools ask the person first, with a sealed, single-use confirmation | [confirm](test/confirm.test.ts) "changed: one altered character", "expired: good for five minutes", "replayed by a user from another company", "the same confirmation can't be used again"; [untrusted](test/untrusted.test.ts) "it does exactly what the text says" |
+| **R3** | The consent page shows where access goes. Open registration is accepted | [tool-scopes](test/tool-scopes.test.ts) "shows where the access goes, and the app's name only as its own claim", "a link whose destination was swapped" |
+| **R4** | A scope for every tool, real 403s, and one audience per token | [tool-scopes](test/tool-scopes.test.ts) "every tool on the server is in the list above", "the first 401 asks for sales:read only", "a token meant for this server AND another is refused"; [security](test/security.test.ts) "rejects a token from another issuer" |
+| **R5** | Rights are read again right before each action in the background. See section 6 | [imports](test/imports.test.ts) "a user removed mid-import", "a user demoted from admin to member mid-import"; [reports](test/reports.test.ts) "an approver demoted between approval and publish"; [events](test/events.test.ts) "removed during the first delivery" |
+| **R6** | One append-only record per tool call | [hardening](test/hardening.test.ts) "says who called what", "records calls that never reached the tool", "can only be added to" |
+| **R7** | Stored text is marked as data. The confirmations are the real lock | [untrusted](test/untrusted.test.ts) "a CSV file from outside", "it does exactly what the text says", "a value can't fake the end marker", "show every value as text" |
+| **R8** | The company comes only from the token, plus row-level security. See section 5 | [cross-tenant](test/tenancy/cross-tenant.test.ts) "reaches nothing of", "row-level security alone still returns only A's rows" |
+| **R9** | 120 requests, 30 AI searches and 20 changes per person per minute | [hardening](test/hardening.test.ts) "requests: the next one gets a 429", "AI searches have their own, lower limit" |
+| **R10** | Only three organization endpoints are open | [hardening](test/hardening.test.ts) "a stolen admin session can't invite, promote or remove anyone there" |
+| **R11** | No secret in code, logs, errors or results, and written rotation steps | [hardening](test/hardening.test.ts) "no source file holds a secret value", "the webhook secret is on the person's own page", "errorText takes out passwords"; [tool-scopes](test/tool-scopes.test.ts) "what handlers receive has no access token in it" |
+| **R12** | Attempts counted by Cloudflare's address, and invitations need a verified email. No limit per account yet | [hardening](test/hardening.test.ts) "sign-in attempts are counted by Cloudflare's address"; [company](test/tenancy/company.test.ts) "only the invited person, signed in with a VERIFIED email, can accept" |
+| **R13** | Only public HTTPS names, checked again before each delivery, and no redirects | [events](test/events.test.ts) "refuses a public-looking name that resolves to a private address", "does not follow a redirect" |
+| **R14** | Strict schemas and a size limit | [untrusted](test/untrusted.test.ts) "refuses line breaks, NUL, direction overrides", "refuses unknown fields, wrong formats and out-of-range values"; [hardening](test/hardening.test.ts) "refuses an oversized body" |
+| **R15** | Accepted for the bootcamp. The shared database role stays weak, whichever step uses it | [privileges](test/privileges.test.ts) "has no BYPASSRLS", "can read the business tables and insert orders, and nothing else" |

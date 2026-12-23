@@ -1,6 +1,6 @@
 # Step 16 notes: Security hardening
 
-Live server (after the first deploy): https://learn-mcp-step-16.techbitz-ai-solutions-2.workers.dev/mcp
+Live server: https://learn-mcp-step-16.techbitz-ai-solutions-2.workers.dev/mcp
 Route: FDE Hackathon
 
 ## My decisions
@@ -56,8 +56,8 @@ Route: FDE Hackathon
 
 ### Still to do by hand
 
-- **Before the deploy,** add the audit table to both production databases: `npm run db:migrate:all`. It runs migration `0015`, which only adds a table, so the live earlier steps aren't affected.
-- Set the production `BETTER_AUTH_SECRET` and `CONFIRMATION_KEY` (two different random values) in my own terminal, then deploy.
+- Done 2026-12-23: migration `0015` (the audit table) is applied to both production databases. It was the only one waiting.
+- Done 2026-12-23: I created the two production secrets in a git-ignored file, and Claude deployed with it (`npx cf deploy --secrets-file`), because the Worker didn't exist yet. Checked live without signing in: `/mcp` answers 401 with no token and with a fake one, five closed organization endpoints answer 404, and step 15 still answers.
 - Sign up again (the new D1 has no users), create the companies, and register them in the shared `tenants` table with sample orders.
 
 ### Tests
@@ -67,5 +67,6 @@ Route: FDE Hackathon
 - After instruction 4: `npm run typecheck` passes and all 662 tests pass (29 files), in one run. `test/confirm.test.ts` is new. An earlier full run failed on time limits in `imports` and `cross-tenant`; both passed alone and in the next full run.
 - After instruction 5: `npm run typecheck` passes and all 689 tests pass (30 files), in one run. `test/untrusted.test.ts` is new. The three removal tests in `test/events.test.ts` were run with the fixes switched off, and failed, so they really catch the problem.
 - After instruction 6: `npm run typecheck` passes and all 716 tests pass (31 files), in one run. `test/hardening.test.ts` is new. An earlier run had four tests stopped by the 5-second time limit because the computer was busy, so `vitest.config.ts` now allows 20 seconds. No check was loosened.
+- After instruction 7: `npm run typecheck` passes and all 750 tests pass (32 files), in one run. `test/threat-model.test.ts` is new: it fails if `SECURITY.md` quotes a test that doesn't exist. The run before it had one import test stopped by its 30-second limit (it needs about 20 seconds alone), so the tests now run two files at a time.
 - **A bug from step 15, found by a test that failed only sometimes:** `list_recent_events` sorted event numbers as text, so event 100 came before 99 and the next call repeated events already shown. Fixed here in `src/events/outbox.ts`, with a test that always hits the case. Step 15 still has it.
 - Running the halves at the same time failed: both alter the same Postgres role during setup, and the 5-second statement-timeout test in `router.test.ts` ran over its limit under load. Each passes when run without the other.

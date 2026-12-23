@@ -67,6 +67,9 @@ export default defineConfig(async () => {
       // (about 200 ms each here). With every file running at once, the default
       // of 5 seconds measured how busy the computer was, not the server.
       testTimeout: 20_000,
+      // Two files at a time: each one runs its own Workers runtime, and all of
+      // them share one local Postgres, so more at once only wait for each other.
+      maxWorkers: 2,
     },
   };
 });
