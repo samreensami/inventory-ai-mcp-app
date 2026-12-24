@@ -39,3 +39,12 @@ Route: FDE Hackathon
 - **No server code changed**, because the new tests found no bug.
 - **Known limit, by design:** a webhook that fails is not sent again. The event stays in `list_recent_events`.
 - **Not covered here:** how the widgets look in a real browser (instruction 8), and whether a model picks the right tool (the evals, instruction 4).
+
+### Evals (instruction 4, 2026-12-24)
+
+- **No Claude API credits, so the evals are run by hand.** I follow the zero-cost route in `docs/quratulain-zero-cost-ai-workflow.md`: all 30 prompts typed into claude.ai and ChatGPT, with first-pass and final results in `evals/CHECKLIST.md`. The step's checklist accepts this in place of the automated run.
+- **`npm run evals` is written but has never been run against the Claude API.** Its grading and the requests it builds are tested for free in `test/evals.test.ts` (12 tests), and it type-checks. Whether the real API calls work is not proven. Without a key in `.dev.vars.evals` it stops before sending anything.
+- **What a run by hand doesn't give:** it doesn't repeat itself after a change, so I must type all 30 again whenever a tool's description changes.
+- **The prompts** are in `evals/prompts.json`, with fixed dates so the right answer doesn't change with the day. They cover 15 of the 30 tools. The others are mostly rare, admin or destructive.
+- **Prompt 19 ("Who has to approve an 8% discount?")** comes from the live check, where search didn't return that rule. The right answer differs: Northwind needs the head of retail sales, and Riverside needs nobody.
+- **New development dependency:** `@anthropic-ai/sdk` 1.25.0, used only by the evals script. The Worker doesn't include it.

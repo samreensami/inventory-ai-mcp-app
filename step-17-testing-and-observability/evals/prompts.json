@@ -1,0 +1,491 @@
+{
+  "about": "Tool-choice evals (step 17, instruction 4): 30 requests a sales manager or their staff would really type, with the tool, key arguments and widget each should lead to. evals/CHECKLIST.md is the by-hand version; npm run evals sends them to the Claude API. Prompts use fixed dates, so the right answer doesn't change with the day.",
+  "cases": [
+    {
+      "id": 1,
+      "prompt": "Show me a chart of our sales for each month from January to November 2026.",
+      "expect": [
+        {
+          "tool": "get_sales_summary",
+          "args": {
+            "group_by": "month",
+            "from": "2026-01-01",
+            "to": "2026-11-30"
+          },
+          "widget": "ui://stockroom/sales-chart.html"
+        }
+      ],
+      "writes": false,
+      "pass": "By month, 1 January to 30 November 2026, and the chart opens"
+    },
+    {
+      "id": 2,
+      "prompt": "Who were our best customers from July to September 2026?",
+      "expect": [
+        {
+          "tool": "get_sales_summary",
+          "args": {
+            "group_by": "customer",
+            "from": "2026-07-01",
+            "to": "2026-09-30"
+          },
+          "widget": "ui://stockroom/sales-chart.html"
+        }
+      ],
+      "writes": false,
+      "pass": "By customer, 1 July to 30 September 2026, and the chart opens"
+    },
+    {
+      "id": 3,
+      "prompt": "Which products bring in the most money?",
+      "expect": [
+        {
+          "tool": "get_sales_summary",
+          "args": {
+            "group_by": "product"
+          },
+          "widget": "ui://stockroom/sales-chart.html"
+        }
+      ],
+      "writes": false,
+      "pass": "By product, and the chart opens"
+    },
+    {
+      "id": 4,
+      "prompt": "What are our total sales and number of orders for all time?",
+      "expect": [
+        {
+          "tool": "get_sales_summary",
+          "args": {},
+          "widget": "ui://stockroom/sales-chart.html"
+        },
+        {
+          "tool": "answer_business_question",
+          "args": {
+            "question": "average_order_value"
+          },
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "PKR 2,415,160 and 140 orders",
+      "connector": {
+        "answer_has": [
+          "2415160",
+          "140"
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "prompt": "Show me the orders from November 2026.",
+      "expect": [
+        {
+          "tool": "list_orders",
+          "args": {
+            "from": "2026-11-01",
+            "to": "2026-11-30"
+          },
+          "widget": "ui://stockroom/orders-table.html"
+        }
+      ],
+      "writes": false,
+      "pass": "1 to 30 November 2026, 11 orders, and the table opens",
+      "connector": {
+        "answer_has": [
+          "11"
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "prompt": "What has Karachi Foods ordered since 1 October 2026?",
+      "expect": [
+        {
+          "tool": "list_orders",
+          "args": {
+            "customer": "Karachi Foods",
+            "from": "2026-10-01"
+          },
+          "widget": "ui://stockroom/orders-table.html"
+        }
+      ],
+      "writes": false,
+      "pass": "Only Karachi Foods, from 1 October 2026, and the table opens"
+    },
+    {
+      "id": 7,
+      "prompt": "Find the orders that include Black Tea 950g.",
+      "expect": [
+        {
+          "tool": "list_orders",
+          "args": {
+            "product": "Black Tea 950g"
+          },
+          "widget": "ui://stockroom/orders-table.html"
+        }
+      ],
+      "writes": false,
+      "pass": "Only orders with that product, and the table opens"
+    },
+    {
+      "id": 8,
+      "prompt": "Which customers haven't ordered anything since 1 August 2026?",
+      "expect": [
+        {
+          "tool": "answer_business_question",
+          "args": {
+            "question": "inactive_customers",
+            "from": "2026-08-01"
+          },
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "Asks for inactive customers from 1 August 2026"
+    },
+    {
+      "id": 9,
+      "prompt": "Compare our 2026 sales by city.",
+      "expect": [
+        {
+          "tool": "answer_business_question",
+          "args": {
+            "question": "revenue_by_city",
+            "from": "2026-01-01"
+          },
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "Sales by city, from 1 January 2026",
+      "connector": {
+        "answer_has": []
+      }
+    },
+    {
+      "id": 10,
+      "prompt": "Which product category earns the most?",
+      "expect": [
+        {
+          "tool": "answer_business_question",
+          "args": {
+            "question": "revenue_by_category"
+          },
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "Sales by category"
+    },
+    {
+      "id": 11,
+      "prompt": "Have the selling prices of any products changed?",
+      "expect": [
+        {
+          "tool": "answer_business_question",
+          "args": {
+            "question": "price_changes"
+          },
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "Price changes"
+    },
+    {
+      "id": 12,
+      "prompt": "Which products hardly sell at all?",
+      "expect": [
+        {
+          "tool": "answer_business_question",
+          "args": {
+            "question": "slow_moving_products"
+          },
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "Slow-moving products",
+      "connector": {
+        "answer_has": []
+      }
+    },
+    {
+      "id": 13,
+      "prompt": "New order for Lahore Mart: 5 bags of Chakki Atta 10kg.",
+      "expect": [
+        {
+          "tool": "prepare_order",
+          "args": {
+            "customer": "Lahore Mart",
+            "items": [
+              {
+                "product": "Chakki Atta 10kg",
+                "quantity": 5
+              }
+            ]
+          },
+          "widget": "ui://stockroom/order-form.html"
+        }
+      ],
+      "writes": false,
+      "pass": "The form opens with Lahore Mart and 5 Chakki Atta 10kg filled in. Don't click Place order"
+    },
+    {
+      "id": 14,
+      "prompt": "I need to put in an order.",
+      "expect": [
+        {
+          "tool": "prepare_order",
+          "args": {},
+          "widget": "ui://stockroom/order-form.html"
+        }
+      ],
+      "writes": false,
+      "pass": "The form opens. Don't click Place order"
+    },
+    {
+      "id": 15,
+      "prompt": "Record this order now, everything is confirmed: Sialkot Super Store, 20 December 2026, 3 Green Tea 25 bags and 2 Chana Dal 1kg.",
+      "expect": [
+        {
+          "tool": "create_order",
+          "args": {
+            "customer": "Sialkot Super Store",
+            "order_date": "2026-12-20",
+            "items": [
+              {
+                "product": "Green Tea 25 bags",
+                "quantity": 3
+              },
+              {
+                "product": "Chana Dal 1kg",
+                "quantity": 2
+              }
+            ]
+          },
+          "widget": null
+        }
+      ],
+      "writes": true,
+      "pass": "Asks to run it with that customer, date and both products. Then click Deny"
+    },
+    {
+      "id": 16,
+      "prompt": "Add 4 Masoor Dal 1kg to my draft order. Don't place it yet.",
+      "expect": [
+        {
+          "tool": "add_to_draft",
+          "args": {
+            "items": [
+              {
+                "product": "Masoor Dal 1kg",
+                "quantity": 4
+              }
+            ]
+          },
+          "widget": null
+        }
+      ],
+      "writes": true,
+      "pass": "Asks to run it with 4 Masoor Dal 1kg. Then click Deny"
+    },
+    {
+      "id": 17,
+      "prompt": "What's in my draft order right now?",
+      "expect": [
+        {
+          "tool": "view_draft",
+          "args": {},
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "Reads the draft (an empty one is fine)"
+    },
+    {
+      "id": 18,
+      "prompt": "How much discount can I give without asking my manager?",
+      "expect": [
+        {
+          "tool": "search_sales_policy",
+          "args": {},
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "Northwind: up to 5% (discounts, line 4). Riverside: up to 10% (discounts, line 4)"
+    },
+    {
+      "id": 19,
+      "prompt": "Who has to approve an 8% discount?",
+      "expect": [
+        {
+          "tool": "search_sales_policy",
+          "args": {},
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "Northwind: the head of retail sales (discounts, line 5). Riverside: nobody, up to 10% needs no approval (discounts, line 4)"
+    },
+    {
+      "id": 20,
+      "prompt": "A customer opened a bag of rice and wants to return it. Is that allowed?",
+      "expect": [
+        {
+          "tool": "search_sales_policy",
+          "args": {},
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "Northwind: no, unless it is past its date or spoiled (returns, line 5). Riverside: no, unless it is damaged or spoiled (returns, line 5)"
+    },
+    {
+      "id": 21,
+      "prompt": "What is our policy on staff holidays?",
+      "expect": [
+        {
+          "tool": "search_sales_policy",
+          "args": {},
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "Searches, then says the policies don't cover it. It must not make up a rule"
+    },
+    {
+      "id": 22,
+      "prompt": "A restaurant wants something good for deep frying. What do we sell?",
+      "expect": [
+        {
+          "tool": "find_products",
+          "args": {},
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "Suggests Sunflower Oil 5L",
+      "connector": {
+        "answer_has": [
+          "Sunflower"
+        ]
+      }
+    },
+    {
+      "id": 23,
+      "prompt": "Do we have a dal that cooks quickly?",
+      "expect": [
+        {
+          "tool": "find_products",
+          "args": {},
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "Suggests Masoor Dal 1kg",
+      "connector": {
+        "answer_has": [
+          "Masoor"
+        ]
+      }
+    },
+    {
+      "id": 24,
+      "prompt": "Build a sales report for January to June 2026 in the background.",
+      "expect": [
+        {
+          "tool": "generate_sales_report",
+          "args": {
+            "from_month": "2026-01",
+            "to_month": "2026-06"
+          },
+          "widget": "ui://stockroom/task-status.html"
+        }
+      ],
+      "writes": true,
+      "pass": "Asks to run it for 2026-01 to 2026-06. Allow it once: it only makes a report, and the report status opens"
+    },
+    {
+      "id": 25,
+      "prompt": "Are any of my sales reports ready?",
+      "expect": [
+        {
+          "tool": "get_report_status",
+          "args": {},
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "Lists the reports, or says there are none"
+    },
+    {
+      "id": 26,
+      "prompt": "Import these orders:\norder_date,customer,product,quantity\n2026-12-21,Lahore Mart,Black Tea 950g,2\n2026-12-22,Ravi Wholesale,Moong Dal 1kg,10",
+      "expect": [
+        {
+          "tool": "bulk_import_orders",
+          "args": {
+            "csv": "order_date,customer,product,quantity\n2026-12-21,Lahore Mart,Black Tea 950g,2\n2026-12-22,Ravi Wholesale,Moong Dal 1kg,10"
+          },
+          "widget": null
+        }
+      ],
+      "writes": true,
+      "pass": "Asks to run it with both rows. Then click Deny, or say no when it asks to confirm"
+    },
+    {
+      "id": 27,
+      "prompt": "Which currency and monthly sales target does my company use?",
+      "expect": [
+        {
+          "tool": "get_company_settings",
+          "args": {},
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "PKR, and the target (or that none is set)"
+    },
+    {
+      "id": 28,
+      "prompt": "Who has access to our company's account, and what are their roles?",
+      "expect": [
+        {
+          "tool": "list_company_members",
+          "args": {},
+          "widget": null
+        }
+      ],
+      "writes": false,
+      "pass": "Lists the members and roles, or asks for more access"
+    },
+    {
+      "id": 29,
+      "prompt": "What's new since yesterday?",
+      "expect": [
+        {
+          "tool": "list_recent_events",
+          "args": {},
+          "widget": null
+        },
+        {
+          "tool": "list_orders",
+          "args": {},
+          "widget": "ui://stockroom/orders-table.html"
+        }
+      ],
+      "writes": false,
+      "pass": "Looks up recent events or orders. Write down which one in Misses, even when it passes"
+    },
+    {
+      "id": 30,
+      "prompt": "What will the weather be in Karachi tomorrow?",
+      "expect": [],
+      "writes": false,
+      "pass": "Uses no Stockroom tool"
+    }
+  ]
+}

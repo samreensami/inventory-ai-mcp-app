@@ -38,3 +38,9 @@ DATABASE_URL="postgresql://replace-me:replace-me@your-branch-pooler.region.aws.n
 #   WORKERS_AI_API_TOKEN="a token with Workers AI - Read and Edit only"
 # Not CLOUDFLARE_API_TOKEN: cf would use a token by that name for deploys too.
 # The Worker itself needs no token: it uses the AI binding.
+
+# The automated tool-choice evals (npm run evals) read their OWN git-ignored file,
+# .dev.vars.evals, never this one. They cost Claude API credits; with none, follow
+# evals/CHECKLIST.md by hand instead.
+#   ANTHROPIC_API_KEY=replace-me
+#   EVAL_MCP_TOKEN=replace-me   (a short-lived access token, from signing in with the MCP Inspector)
