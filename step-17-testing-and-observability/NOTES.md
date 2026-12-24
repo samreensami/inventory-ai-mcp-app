@@ -24,3 +24,15 @@ Route: FDE Hackathon
 ### Tests
 
 - After the copy: `npm run typecheck` passes. All 750 tests pass (32 files), in one run of about 10 minutes. The first run started no tests, because of the compatibility date above.
+- After filling the gaps (instruction 3): `npm run typecheck` passes. All 850 tests pass (46 files) in one run of about 12 minutes: the 750 from before and 100 new ones.
+
+### Filling the test gaps (instruction 3, 2026-12-24)
+
+- **Unit tests** (`test/unit/`, 37 tests): widget formatting, naming the call for the audit log, the next step an event suggests, error messages, the playbook skill, and order dates around midnight UTC.
+- **Integration tests** (63 tests): the whole sign-in (`test/oauth-flow.test.ts`), outages and restarts (`test/failures/`), and the isolation checklist (`test/tenancy/every-tool.test.ts`).
+- **The isolation checklist fails when a tool has no cross-company case.** All 30 tools have one.
+- **Outages are simulated only for the Worker's own database role**, so a test can still check what was really saved while the Worker's database is "down".
+- **The tests can fail.** Ten bugs were planted in the server for a moment (for example: a queue message dropped during an outage, a used confirmation kept only in memory, the first caller's company reused for everyone). The new tests caught all ten, and the code was put back.
+- **No server code changed**, because the new tests found no bug.
+- **Known limit, by design:** a webhook that fails is not sent again. The event stays in `list_recent_events`.
+- **Not covered here:** how the widgets look in a real browser (instruction 8), and whether a model picks the right tool (the evals, instruction 4).
