@@ -48,3 +48,18 @@ Route: FDE Hackathon
 - **The prompts** are in `evals/prompts.json`, with fixed dates so the right answer doesn't change with the day. They cover 15 of the 30 tools. The others are mostly rare, admin or destructive.
 - **Prompt 19 ("Who has to approve an 8% discount?")** comes from the live check, where search didn't return that rule. The right answer differs: Northwind needs the head of retail sales, and Riverside needs nobody.
 - **New development dependency:** `@anthropic-ai/sdk` 1.25.0, used only by the evals script. The Worker doesn't include it.
+
+### Eval results and tool review (2026-12-25)
+
+| | Claude (Northwind Retail, Opus 5.6) | ChatGPT (Riverside Supplies, free plan) |
+| --- | --- | --- |
+| First pass | 29/30 | 30/30 |
+| Final | 29/30 | 30/30 |
+
+**Decision: keep all 30 tools and change no description.** Since nothing changed, the 30 prompts don't need to be run again.
+
+- **Why:** both apps chose the right tool on 29 of 30 prompts or better, and neither picked a wrong Stockroom tool. The only miss (prompt 23 in Claude) used no tool at all.
+- **Known miss, accepted:** Claude read "Do we have a dal that cooks quickly?" as a cooking question. The `find_products` description already has "a quick-cooking dal" as an example. If this comes up with real users, the first thing to try is opening the description with when to use it ("do we have…", "what do we sell for…").
+- **Overlap kept:** `start_sales_report` covers nothing that `generate_sales_report` doesn't. Both apps chose `generate_sales_report` on prompt 24, so the overlap caused no mistake. `get_report_status` still names only `start_sales_report` in its description, but follows reports from both.
+- **Kept without eval evidence:** `compare_designs` (from step 5). No prompt tests it.
+- **Limits:** the two scores aren't a like-for-like comparison, because in ChatGPT I had to pick the connector by name before each prompt. The prompts cover 15 of the 30 tools. Prompt 24 was refused in both apps, so the report status widget was not seen in this pass.
