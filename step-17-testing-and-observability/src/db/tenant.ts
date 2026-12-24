@@ -1,4 +1,5 @@
-import { errorText } from "../log";
+import { logLine } from "../log";
+import { type SpanAttributes, inSpan } from "../trace";
 import type pg from "pg";
 import type { TenantContext, Tier } from "../tenant/context";
 import { DATABASE_BINDING_PATTERN, SHARED_BINDING, hasDatabaseBinding, withConnection } from "./client";
@@ -85,9 +86,21 @@ async function inCompanyTransaction<T>(binding: string, orgId: string, work: (cl
   });
 }
 
+/**
+ * What a span may say about a query: the verb and the first table it names,
+ * both read from our own SQL text. Never the text itself or its parameters.
+ */
+export function describeSql(sql: string): SpanAttributes {
+  return {
+    "db.system.name": "postgresql",
+    "db.operation.name": /^\s*([a-z]+)/i.exec(sql)?.[1]?.toUpperCase(),
+    "db.collection.name": /\b(?:from|into|update)\s+([a-z_][a-z0-9_]*)/i.exec(sql)?.[1]?.toLowerCase(),
+  };
+}
+
 /** Logs a database failure: the company, the request and the message only. pg puts row values in error.detail, and rows never go in logs (book lesson 19.10). */
 function logDatabaseError(orgId: string, requestId: string | undefined, error: unknown): void {
-  console.error(`org:${orgId} request:${requestId ?? "-"} database error:`, errorText(error));
+  logLine("error", "database_error", { orgId, requestId }, error);
 }
 
 /**
@@ -97,11 +110,18 @@ function logDatabaseError(orgId: string, requestId: string | undefined, error: u
  */
 export async function forTenant<T>(ctx: TenantScope, fn: (db: TenantDb) => Promise<T>): Promise<T> {
   try {
-    return await inCompanyTransaction(ctx.databaseBinding, ctx.orgId, (client) =>
-      fn({
-        orgId: ctx.orgId,
-        query: async (sql, params = []) => (await client.query(sql, params)).rows,
-      }),
+    return await inSpan("db.transaction", { "db.binding": ctx.databaseBinding, "org.id": ctx.orgId, "request.id": ctx.requestId }, () =>
+      inCompanyTransaction(ctx.databaseBinding, ctx.orgId, (client) =>
+        fn({
+          orgId: ctx.orgId,
+          query: (sql, params = []) =>
+            inSpan("db.query", describeSql(sql), async (span) => {
+              const { rows } = await client.query(sql, params);
+              span.set({ "db.response.returned_rows": rows.length });
+              return rows;
+            }),
+        }),
+      ),
     );
   } catch (error) {
     if (error instanceof RecoverableError) throw error;
@@ -129,13 +149,15 @@ export interface Placement {
 export async function findPlacement(orgId: string, requestId?: string): Promise<Placement | null> {
   let row: { tier: string; database_binding: string } | undefined;
   try {
-    row = await inCompanyTransaction(SHARED_BINDING, orgId, async (client) => {
-      const { rows } = await client.query<{ tier: string; database_binding: string }>(
-        "SELECT tier, database_binding FROM tenants WHERE org_id = $1",
-        [orgId],
-      );
-      return rows[0];
-    });
+    row = await inSpan("db.find_placement", { "db.binding": SHARED_BINDING, "org.id": orgId, "request.id": requestId }, () =>
+      inCompanyTransaction(SHARED_BINDING, orgId, async (client) => {
+        const { rows } = await client.query<{ tier: string; database_binding: string }>(
+          "SELECT tier, database_binding FROM tenants WHERE org_id = $1",
+          [orgId],
+        );
+        return rows[0];
+      }),
+    );
   } catch (error) {
     logDatabaseError(orgId, requestId, error);
     throw new DatabaseUnavailableError(error);
@@ -145,7 +167,7 @@ export async function findPlacement(orgId: string, requestId?: string): Promise<
   // The table's CHECKs make these impossible; check anyway, because a wrong
   // answer here sends a company's queries to the wrong database.
   if (!tier || !DATABASE_BINDING_PATTERN.test(row.database_binding) || !hasDatabaseBinding(row.database_binding)) {
-    console.error(`org:${orgId} request:${requestId ?? "-"} tenant placement points at a database this Worker can't use`);
+    logLine("error", "placement_unusable", { orgId, requestId });
     return null;
   }
   return { tier, databaseBinding: row.database_binding };

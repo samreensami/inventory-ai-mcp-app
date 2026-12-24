@@ -8,7 +8,7 @@ import { createOrder } from "../sales/orders";
 import { recordOrderEvents } from "../events/outbox";
 import { publishAfterCommit } from "../events/publish";
 import { envelopeFor } from "../tenant/names";
-import { missingScope, toolError } from "./errors";
+import { missingScope, outage, toolError } from "./errors";
 import { DATA_NOTICE, asData, dataNotice, plainLine } from "./text";
 
 /** Today in UTC, worked out in code rather than with current_date in SQL. */
@@ -115,7 +115,8 @@ export function registerCreateOrder(server: McpServer): void {
         if (error instanceof DatabaseUnavailableError) {
           // A failure before COMMIT saved nothing; a lost connection during
           // COMMIT could have saved it. Don't let the model blindly retry.
-          return toolError(
+          return outage(
+            "database",
             "The sales database did not respond, so the order may not have been saved. Before trying again, " +
               "call list_orders for this customer and today's date to check whether it is there.",
           );

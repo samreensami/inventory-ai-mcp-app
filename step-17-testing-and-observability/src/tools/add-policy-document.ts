@@ -1,16 +1,17 @@
-import { errorText } from "../log";
 import { checkWriteLimit } from "../state/client";
 import { env } from "cloudflare:workers";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { logLine } from "../log";
 import { needsScope } from "../auth/tool-scopes";
 import { CONFIRM_NOTE, confirm, confirmationToken, quote } from "../confirm/confirm";
 import { forTenant } from "../db/tenant";
 import { embedderFor } from "../search/embed";
+import { embedForTool } from "../search/embed-logged";
 import { MAX_DOCUMENT_LENGTH, MAX_RULES, splitPolicy } from "../search/split";
 import { replacePolicyDocument } from "../search/store";
 import { hasScope, requireTenant } from "../tenant/context";
-import { RETRY_READ, forbidden, missingScope, toolError } from "./errors";
+import { RETRY_READ, forbidden, missingScope, outage, toolError } from "./errors";
 import { DATA_NOTICE, NO_HIDDEN_TEXT, dataNotice, hasHiddenText } from "./text";
 
 // Only the document itself: which company it belongs to comes from the
@@ -107,10 +108,9 @@ export function registerAddPolicyDocument(server: McpServer): void {
       const embedder = embedderFor(env);
       let vectors: number[][];
       try {
-        vectors = await embedder.embed(doc.passages.map((p) => p.content));
-      } catch (error) {
-        console.error(JSON.stringify({ event: "embedding_failed", orgId: tenant.orgId, requestId: tenant.requestId, error: errorText(error) }));
-        return toolError("The document was not saved because the embeddings service did not respond. Try the same call again in a moment.");
+        vectors = await embedForTool(embedder, doc.passages.map((p) => p.content), tenant);
+      } catch {
+        return outage("embeddings", "The document was not saved because the embeddings service did not respond. Try the same call again in a moment.");
       }
 
       // 3. Store: the old rules go and the new ones arrive in one transaction,
@@ -121,12 +121,10 @@ export function registerAddPolicyDocument(server: McpServer): void {
           replacePolicyDocument(db, { documentId: document_id, title: doc.title, passages: doc.passages }, { model: embedder.model, vectors }, tenant.userId),
         );
       } catch {
-        return toolError(`The document was not saved because the database did not respond; nothing changed. ${RETRY_READ}`);
+        return outage("database", `The document was not saved because the database did not respond; nothing changed. ${RETRY_READ}`);
       }
 
-      console.log(
-        JSON.stringify({ event: "policy_document_saved", orgId: tenant.orgId, userId: tenant.userId, requestId: tenant.requestId, documentId: document_id, version, passages: doc.passages.length }),
-      );
+      logLine("info", "policy_document_saved", { orgId: tenant.orgId, userId: tenant.userId, requestId: tenant.requestId, documentId: document_id, version, passages: doc.passages.length });
       return {
         content: [
           {

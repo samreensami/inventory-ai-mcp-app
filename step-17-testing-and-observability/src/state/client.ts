@@ -1,7 +1,8 @@
 import { exports } from "cloudflare:workers";
 import type { TenantContext } from "../tenant/context";
 import { tenantObjectName } from "../tenant/names";
-import { toolError } from "../tools/errors";
+import { logLine } from "../log";
+import { outage, toolError } from "../tools/errors";
 import { LIMITS, type LimitKind, type Owner, type Slot } from "./user-state";
 
 // The only way the rest of the server reaches a UserState object. The name
@@ -46,7 +47,7 @@ const COUNTS: Record<Exclude<LimitKind, "request">, string> = { write: "changes"
 export async function checkLimit(person: Person, kind: Exclude<LimitKind, "request">): Promise<ToolError | null> {
   const slot = await takeSlot(person, kind);
   // Fail closed: without the counter we can't tell whether the limit is reached.
-  if (!slot) return toolError("Nothing was changed: the rate-limit check did not respond. Try the same call again in a few seconds.");
+  if (!slot) return outage("state", "Nothing was changed: the rate-limit check did not respond. Try the same call again in a few seconds.");
   if (slot.allowed) return null;
   return toolError(
     `Rate limit reached: at most ${LIMITS[kind]} ${COUNTS[kind]} per user per minute. Nothing was changed. ` +
@@ -67,6 +68,6 @@ export const checkWriteLimit = (person: Person): Promise<ToolError | null> => ch
  */
 export async function requestLimitWait(person: Person): Promise<number | null> {
   const slot = await takeSlot(person, "request");
-  if (!slot) console.warn(`org:${person.orgId} the request limit could not be checked`);
+  if (!slot) logLine("warn", "request_limit_unavailable", { orgId: person.orgId, userId: person.userId });
   return slot && !slot.allowed ? slot.retryAfterSeconds : null;
 }

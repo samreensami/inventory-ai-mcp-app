@@ -6,7 +6,7 @@ import { needsScope } from "../auth/tool-scopes";
 import { CONFIRM_NOTE, confirm, confirmationToken } from "../confirm/confirm";
 import { MemberError, checkInvitable, inviteMember } from "../company/members";
 import { hasScope, requireTenant } from "../tenant/context";
-import { RETRY_READ, forbidden, missingScope, toolError } from "./errors";
+import { RETRY_READ, forbidden, missingScope, outage, toolError } from "./errors";
 
 // Who to invite and as what. WHICH company is decided by the tenant context.
 const inputSchema = z.strictObject({
@@ -54,7 +54,7 @@ export function registerInviteMember(server: McpServer): void {
         await checkInvitable(tenant, email);
       } catch (error) {
         if (error instanceof MemberError) return toolError(error.message);
-        return toolError(`Nobody was invited: the sign-in database did not respond. ${RETRY_READ}`);
+        return outage("auth_database", `Nobody was invited: the sign-in database did not respond. ${RETRY_READ}`);
       }
       const answer = await confirm(ctx, {
         tool: "invite_member",
@@ -71,7 +71,7 @@ export function registerInviteMember(server: McpServer): void {
         invitation = await inviteMember(tenant, email, role);
       } catch (error) {
         if (error instanceof MemberError) return toolError(error.message);
-        return toolError(`Could not create the invitation because the sign-in database did not respond. ${RETRY_READ}`);
+        return outage("auth_database", `Could not create the invitation because the sign-in database did not respond. ${RETRY_READ}`);
       }
       const acceptUrl = `${env.BETTER_AUTH_URL}/accept-invitation?id=${encodeURIComponent(invitation.id)}`;
       return {

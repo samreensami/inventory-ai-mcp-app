@@ -296,12 +296,17 @@ describe("secrets stay out of code, logs, errors and results (R11)", () => {
   });
 
   it("no log line in the Worker prints an error, a stack or the environment as it is", () => {
+    let calls = 0;
     for (const [file, text] of Object.entries(sources)) {
-      if (!file.startsWith("../src/")) continue;
-      for (const call of text.match(/console\.(log|warn|error)\([\s\S]*?\);/g) ?? []) {
-        expect(call, file).not.toMatch(/error\.(message|stack|detail|cause)|String\(error\)|, error\)|\benv\b|\btoken\b|secret/i);
+      if (!file.startsWith("../src/") || file === "../src/log.ts") continue;
+      // Step 17: logLine() is the only way to write a line, and it cleans the error it is given.
+      expect(text, file).not.toMatch(/\bconsole\b/);
+      for (const call of text.match(/logLine\([\s\S]*?\);/g) ?? []) {
+        calls++;
+        expect(call, file).not.toMatch(/error\.(message|stack|detail|cause)|String\(error\)|\benv\b|\btoken\b|secret/i);
       }
     }
+    expect(calls).toBeGreaterThan(20);
   });
 
   it("the webhook secret is on the person's own page, never in the chat or the logs", async () => {

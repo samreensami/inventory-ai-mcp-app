@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { listMyCompanies } from "../company/members";
 import { requireTenant } from "../tenant/context";
-import { RETRY_READ, toolError } from "./errors";
+import { RETRY_READ, outage } from "./errors";
 import { DATA_NOTICE, asData, dataNotice } from "./text";
 
 const inputSchema = z.strictObject({});
@@ -37,7 +37,7 @@ export function registerListMyCompanies(server: McpServer): void {
       try {
         companies = await listMyCompanies(tenant);
       } catch {
-        return toolError(`Could not list your companies because the sign-in database did not respond. ${RETRY_READ}`);
+        return outage("auth_database", `Could not list your companies because the sign-in database did not respond. ${RETRY_READ}`);
       }
       const lines = companies.map((c) => `- ${c.name} (${c.role})${c.current ? " ← this connection" : ""}`);
       return {

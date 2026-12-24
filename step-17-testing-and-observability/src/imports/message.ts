@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalTraceRef } from "../trace";
 
 // Step 12: the shape of one order-import queue message, and the limits every
 // part of the import shares (the tool, the consumer and the tests).
@@ -37,6 +38,8 @@ export const importMessageSchema = z.strictObject({
     )
     .min(1)
     .max(BATCH_SIZE),
+  // Step 17: which trace sent it. Optional: a message queued before this version has none.
+  trace: optionalTraceRef,
 });
 
 export type ImportMessage = z.infer<typeof importMessageSchema>;

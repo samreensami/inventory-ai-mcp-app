@@ -5,7 +5,7 @@ import { needsScope } from "../auth/tool-scopes";
 import { CONFIRM_NOTE, confirm, confirmationToken, quote } from "../confirm/confirm";
 import { LIMITS, getPlaybook, playbookSchema, productTermSchema, salesTargetSchema, signoffStepSchema, updatePlaybook } from "../company/playbook";
 import { hasScope, requireTenant } from "../tenant/context";
-import { RETRY_READ, forbidden, missingScope, toolError } from "./errors";
+import { RETRY_READ, forbidden, missingScope, outage } from "./errors";
 import { DATA_NOTICE, NO_HIDDEN_TEXT, dataNotice, hasHiddenText } from "./text";
 
 // Only the playbook's own lists: which company is decided by the tenant
@@ -86,7 +86,7 @@ export function registerUpdateCompanyPlaybook(server: McpServer): void {
       try {
         ({ playbook: current } = await getPlaybook(tenant));
       } catch {
-        return toolError(`The playbook was not changed because the database did not respond. ${RETRY_READ}`);
+        return outage("database", `The playbook was not changed because the database did not respond. ${RETRY_READ}`);
       }
       // Every new line is shown: this text will steer every member's assistant.
       const list = (title: string, before: number, items: string[] | undefined) =>
@@ -109,7 +109,7 @@ export function registerUpdateCompanyPlaybook(server: McpServer): void {
         saved = await updatePlaybook(tenant, changes);
       } catch {
         // The change is one transaction: if it failed, nothing changed.
-        return toolError(`The playbook was not changed because the database did not respond. ${RETRY_READ}`);
+        return outage("database", `The playbook was not changed because the database did not respond. ${RETRY_READ}`);
       }
       const { playbook } = saved;
       return {

@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { type TenantDb, type TenantScope, forTenant } from "../db/tenant";
+import { logLine } from "../log";
 import type { TenantContext } from "../tenant/context";
 import { tenantKey } from "../tenant/names";
 
@@ -115,7 +116,7 @@ export async function updateSettings(
     await env.CONFIG.delete(cacheKey(ctx));
   } catch {
     // The 5-minute expiry still ends a stale copy.
-    console.error(`org:${ctx.orgId} request:${ctx.requestId ?? "-"} could not clear the settings cache`);
+    logLine("error", "settings_cache_not_cleared", { orgId: ctx.orgId, requestId: ctx.requestId });
   }
   return settings;
 }

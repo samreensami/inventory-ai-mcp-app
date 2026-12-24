@@ -1,9 +1,11 @@
 import { env } from "cloudflare:workers";
 import { findRole, listCompanyMembers } from "../auth/memberships";
 import { DatabaseUnavailableError } from "../db/tenant";
+import { type LogFields, logLine } from "../log";
 import { ownerOf, userStateFor } from "../state/client";
 import { type EventMessage, eventMessageSchema } from "./message";
 import { NO_PLACEMENT, runAsService } from "../tenant/service";
+import type { TraceSpan } from "../trace";
 import type { ThresholdReached } from "./types";
 import { NO_LONGER_ALLOWED, type Resolver, deliverWebhook, resolveWithDoh } from "./webhook";
 
@@ -29,10 +31,9 @@ import { NO_LONGER_ALLOWED, type Resolver, deliverWebhook, resolveWithDoh } from
 
 const backoff = (attempts: number) => Math.min(30 * 2 ** Math.max(0, attempts - 1), 600);
 
-function log(msg: EventMessage | undefined, text: string): void {
-  // The company, request and event only: never the payload or a webhook URL.
-  const who = msg ? `org:${msg.envelope.orgId} request:${msg.envelope.requestId} event:${msg.eventId}` : "org:- request:-";
-  console.log(`${who} ${text}`);
+function log(msg: EventMessage | undefined, result: string, more: LogFields = {}): void {
+  // The company, request, event and counts only: never the payload or a webhook URL.
+  logLine("info", "event_message", { orgId: msg?.envelope.orgId, requestId: msg?.envelope.requestId, eventId: msg?.eventId, result, ...more });
 }
 
 export interface FanOutResult {
@@ -93,34 +94,38 @@ export async function fanOut(
 }
 
 /** One event message, from the main queue or (deadLetter) the dead-letter queue. */
-export async function handleEventMessage(message: Message, deadLetter: boolean): Promise<void> {
+export async function handleEventMessage(message: Message, deadLetter: boolean, span: TraceSpan): Promise<void> {
   const parsed = eventMessageSchema.safeParse(message.body);
   if (!parsed.success) {
-    log(undefined, "malformed event message dropped");
+    log(undefined, "malformed");
     return message.ack();
   }
   const msg = parsed.data;
+  span.set({ "org.id": msg.envelope.orgId, "request.id": msg.envelope.requestId, "event.id": msg.eventId });
   if (deadLetter) {
     // Out of retries. The row stays unpublished, so the outbox relay sends it again later.
-    log(msg, "dead letter: left unpublished in the outbox for the relay");
+    log(msg, "dead_letter");
     return message.ack();
   }
   try {
     const event = await runAsService("event-delivery", "loadEvent", msg.envelope, msg.eventId);
     if (event === NO_PLACEMENT) {
-      log(msg, "company has no placement; dropped");
+      log(msg, "no_placement");
       return message.ack();
     }
     if (!event) {
-      log(msg, "no such event in this company; dropped");
+      log(msg, "not_found");
       return message.ack();
     }
     const outcome = await fanOut(msg.envelope.orgId, event);
     if (!event.published) await runAsService("event-delivery", "markPublished", msg.envelope, msg.eventId);
-    log(msg, `${event.name}: delivered ${outcome.delivered}, duplicates ${outcome.duplicates}, webhooks failed ${outcome.webhooksFailed}, removed ${outcome.removed}`);
+    log(msg, "delivered", { name: event.name, ...outcome });
     message.ack();
   } catch (error) {
-    if (error instanceof DatabaseUnavailableError) return message.retry({ delaySeconds: backoff(message.attempts) });
+    if (error instanceof DatabaseUnavailableError) {
+      log(msg, "retry", { attempt: message.attempts });
+      return message.retry({ delaySeconds: backoff(message.attempts) });
+    }
     throw error;
   }
 }

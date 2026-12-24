@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalTraceRef } from "../trace";
 
 // Step 13: the shapes that cross into the Workflow: its params (with the
 // tenant envelope) and the approval event. Both are checked with Zod when
@@ -47,6 +48,8 @@ export const reportParamsSchema = z.strictObject({
   runId: z.uuid(),
   // Step 14: wait for the starter's confirmation before reading (a period over a year).
   needsConfirmation: z.boolean().optional(),
+  // Step 17: which trace started it. Optional: a run started before this version has none.
+  trace: optionalTraceRef,
 });
 export type ReportParams = z.infer<typeof reportParamsSchema>;
 

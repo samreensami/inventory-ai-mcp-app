@@ -233,7 +233,7 @@ describe("work with nobody behind it runs as a service with a short list of acti
     expect(await runAsService("event-delivery", "loadEvent", envelope(), event!.event_id)).toMatchObject({ eventId: event!.event_id });
     expect(await runAsService("event-delivery", "loadEvent", { ...envelope(), orgId: other.orgId }, event!.event_id)).toBeNull();
     expect(await runAsService("event-delivery", "loadEvent", { ...envelope(), orgId: "no-such-company" }, event!.event_id)).toBe(NO_PLACEMENT);
-    expect(log.mock.calls.map((c) => String(c[0])).join("\n")).toContain("actor:service:event-delivery loadEvent");
+    expect(log.mock.calls.map((c) => String(c[0])).join("\n")).toContain('"service":"event-delivery","action":"loadEvent"');
     log.mockRestore();
   });
 

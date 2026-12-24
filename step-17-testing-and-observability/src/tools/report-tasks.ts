@@ -1,7 +1,8 @@
 import { type McpServer, ProtocolError, ProtocolErrorCode, type ServerContext, inputResponse } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { noteOutcome } from "../audit/call";
+import { type ErrorType, noteOutcome } from "../audit/call";
 import { RecoverableError, forTenant } from "../db/tenant";
+import { logLine } from "../log";
 import { cancelRun, findRun, type RunRow } from "../reports/store";
 import { sendConfirmation, terminateRun } from "../reports/runner";
 import { CONFIRM_KEY, TASKS_EXTENSION, toTask, withEngineCheck } from "../reports/task";
@@ -37,18 +38,29 @@ const taskIdParams = z.object({ taskId: z.string().min(1).max(100) });
 
 
 /** The caller's own run, or the "not found" error. */
-async function ownRun(tenant: TenantContext, taskId: string): Promise<RunRow> {
+async function ownRun(tenant: TenantContext, taskId: string, ctx: ServerContext): Promise<RunRow> {
   if (!z.uuid().safeParse(taskId).success) throw notFound();
   let row: RunRow | null;
   try {
     row = await forTenant(tenant, (db) => findRun(db, taskId));
   } catch (error) {
     if (error instanceof RecoverableError) throw notFound();
+    noteOutcome(ctx, "error", "database");
     throw new ProtocolError(ProtocolErrorCode.InternalError, "The sales database did not respond. Try again in a moment.");
   }
   // findRun already hides other companies' runs; this hides other users' runs.
   if (!row || row.started_by !== tenant.userId) throw notFound();
   return withEngineCheck(row);
+}
+
+/** Step 17: the call was noted as "ok" and then something broke: correct the note, say why, and let the error go on. */
+function failed(ctx: ServerContext, part: ErrorType): (error: unknown) => never {
+  return (error) => {
+    const { orgId, userId, requestId } = requireTenant(ctx);
+    noteOutcome(ctx, "error", part);
+    logLine("error", "task_call_failed", { orgId, userId, requestId, part }, error);
+    throw error;
+  };
 }
 
 export function registerReportTasks(server: McpServer): void {
@@ -57,7 +69,7 @@ export function registerReportTasks(server: McpServer): void {
 
   low.setRequestHandler("tasks/get", { params: taskIdParams }, async ({ taskId }, ctx) => {
     const tenant = requireTenant(ctx);
-    return { ...toTask(await ownRun(tenant, taskId)) };
+    return { ...toTask(await ownRun(tenant, taskId, ctx)) };
   });
 
   // The SDK lifts params.inputResponses (the multi-round-trip field) into
@@ -65,7 +77,7 @@ export function registerReportTasks(server: McpServer): void {
   low.setRequestHandler("tasks/update", { params: taskIdParams }, async ({ taskId }, ctx) => {
     const tenant = requireTenant(ctx);
     requireWriteScope(tenant, ctx);
-    const row = await ownRun(tenant, taskId);
+    const row = await ownRun(tenant, taskId, ctx);
     noteOutcome(ctx, "ok");
     // Answers to questions that aren't outstanding are ignored (the spec's rule).
     if (toTask(row).status !== "input_required") return {};
@@ -75,21 +87,21 @@ export function registerReportTasks(server: McpServer): void {
     const accepted = answer.action === "accept" && answer.content?.confirm === true;
     // Who answered comes from this request's verified tenant, never from the answer.
     // The Workflow re-checks that it is the starter and that they are still a member.
-    await sendConfirmation(row.run_id, { userId: tenant.userId, requestId: tenant.requestId, accepted });
+    await sendConfirmation(row.run_id, { userId: tenant.userId, requestId: tenant.requestId, accepted }).catch(failed(ctx, "workflow"));
     return {};
   });
 
   low.setRequestHandler("tasks/cancel", { params: taskIdParams }, async ({ taskId }, ctx) => {
     const tenant = requireTenant(ctx);
     requireWriteScope(tenant, ctx);
-    const row = await ownRun(tenant, taskId);
+    const row = await ownRun(tenant, taskId, ctx);
     noteOutcome(ctx, "ok");
     const status = toTask(row).status;
     // A finished task stays as it is.
     if (status !== "working" && status !== "input_required") return {};
     // Record why first, so tasks/get says "cancelled" even before the engine stops.
-    await forTenant(tenant, (db) => cancelRun(db, row.run_id, "Cancelled by the person who started the report."));
-    await terminateRun(row.run_id);
+    await forTenant(tenant, (db) => cancelRun(db, row.run_id, "Cancelled by the person who started the report.")).catch(failed(ctx, "database"));
+    await terminateRun(row.run_id).catch(failed(ctx, "workflow"));
     return {};
   });
 }

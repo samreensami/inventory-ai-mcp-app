@@ -5,7 +5,7 @@ import { needsScope } from "../auth/tool-scopes";
 import { CONFIRM_NOTE, confirm, confirmationToken } from "../confirm/confirm";
 import { getSettings, settingsSchema, updateSettings } from "../company/settings";
 import { hasScope, requireTenant } from "../tenant/context";
-import { RETRY_READ, forbidden, missingScope, toolError } from "./errors";
+import { RETRY_READ, forbidden, missingScope, outage } from "./errors";
 
 // Only the settings themselves: which company is decided by the tenant
 // context. At least one must be given.
@@ -87,7 +87,7 @@ export function registerUpdateCompanySettings(server: McpServer): void {
       try {
         ({ settings: current } = await getSettings(tenant));
       } catch {
-        return toolError(`The settings were not changed because the database did not respond. ${RETRY_READ}`);
+        return outage("database", `The settings were not changed because the database did not respond. ${RETRY_READ}`);
       }
       const lines = Object.entries(changes)
         .filter(([, value]) => value !== undefined)
@@ -105,7 +105,7 @@ export function registerUpdateCompanySettings(server: McpServer): void {
         settings = await updateSettings(tenant, changes);
       } catch {
         // The change is one transaction: if it failed, nothing changed.
-        return toolError(`The settings were not changed because the database did not respond. ${RETRY_READ}`);
+        return outage("database", `The settings were not changed because the database did not respond. ${RETRY_READ}`);
       }
       return {
         content: [

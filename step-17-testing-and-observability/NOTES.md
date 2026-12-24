@@ -28,6 +28,7 @@ Route: FDE Hackathon
 
 - After the copy: `npm run typecheck` passes. All 750 tests pass (32 files), in one run of about 10 minutes. The first run started no tests, because of the compatibility date above.
 - After filling the gaps (instruction 3): `npm run typecheck` passes. All 850 tests pass (46 files) in one run of about 12 minutes: the 750 from before and 100 new ones.
+- After observability (instruction 5): `npm run typecheck` passes. All 885 tests pass (48 files) in one run of about 13 minutes: the 850 from before, 12 for the evals script and 23 for logs and spans. Six bugs planted for a moment were all caught, and the code was put back.
 
 ### Filling the test gaps (instruction 3, 2026-12-24)
 
@@ -63,3 +64,15 @@ Route: FDE Hackathon
 - **Overlap kept:** `start_sales_report` covers nothing that `generate_sales_report` doesn't. Both apps chose `generate_sales_report` on prompt 24, so the overlap caused no mistake. `get_report_status` still names only `start_sales_report` in its description, but follows reports from both.
 - **Kept without eval evidence:** `compare_designs` (from step 5). No prompt tests it.
 - **Limits:** the two scores aren't a like-for-like comparison, because in ChatGPT I had to pick the connector by name before each prompt. The prompts cover 15 of the 30 tools. Prompt 24 was refused in both apps, so the report status widget was not seen in this pass.
+
+### Observability (instruction 5, 2026-12-25)
+
+- **Tool calls:** the JSON line from step 16 already had the tool, user ID, duration and result. It now also has an error type, so I can tell a caller's mistake from an outage. The error type is only in the logs, not in the `audit_log` table, so no database migration was needed.
+- **Every log line is JSON now.** About 20 lines were plain text. They all go through `logLine()` in `src/log.ts`, which removes secrets.
+- **New lines for things that were silent:** a request stopped before its tool ran, a queue message put back to try again, and why a tool crashed.
+- **Traces are on**, with custom spans for tools, the database, the queue, the Workflow and Workers AI (`src/trace.ts`). If tracing fails, the tool still runs, and only once.
+- **Background work** carries the trace ID of the call that started it, beside the company details and never used for a decision. Messages already waiting without one still work. Events are followed by request ID, because carrying the trace ID through the outbox would need a migration.
+- **Privacy fix:** Cloudflare was recording the part of web addresses after the `?`, which on sign-in pages can hold codes. That is now left out.
+- **Corrected while doing this:** a report task call that failed after it was noted as "ok" is now recorded as an error.
+- **Known risk:** a webhook address's path is still visible in Cloudflare's own span (see `OBSERVABILITY.md`).
+- **Not proven until the deploy in instruction 7:** how the spans look in the dashboard, and that spans inside a Workflow appear there. The tests check what our code sends to the tracing API.

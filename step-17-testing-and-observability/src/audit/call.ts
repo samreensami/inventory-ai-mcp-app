@@ -19,14 +19,32 @@ import type { ServerContext } from "@modelcontextprotocol/server";
 export const OUTCOMES = ["ok", "asked", "declined", "refused", "rate_limited", "invalid", "error"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
+/**
+ * Step 17: for the outcome "error", which part failed. Only in the log line,
+ * so you know where to look first (OBSERVABILITY.md).
+ *
+ * input          the caller can fix it: a wrong date, an unknown customer
+ * database       the sales database (Neon, through Hyperdrive)
+ * auth_database  the sign-in database (D1)
+ * embeddings     Workers AI
+ * queue          the import queue refused the messages
+ * workflow       the report job could not be started or reached
+ * state          the Durable Object with drafts, limits and confirmations
+ * unexpected     a bug: the tool threw something nobody planned for
+ */
+export const ERROR_TYPES = ["input", "database", "auth_database", "embeddings", "queue", "workflow", "state", "unexpected"] as const;
+export type ErrorType = (typeof ERROR_TYPES)[number];
+
 export interface CallNote {
   /** A tool's name, or a tasks/ method. */
   action: string;
   outcome: Outcome | null;
+  /** Set only when the outcome is "error". */
+  errorType: ErrorType | null;
   /** Resolves when our own code has noted how the call ended. */
   noted: Promise<void>;
   /** Notes it. */
-  note: (outcome: Outcome) => void;
+  note: (outcome: Outcome, errorType?: ErrorType | null) => void;
 }
 
 function newCall(action: string): CallNote {
@@ -34,9 +52,11 @@ function newCall(action: string): CallNote {
   const call: CallNote = {
     action,
     outcome: null,
+    errorType: null,
     noted: promise,
-    note: (outcome) => {
+    note: (outcome, errorType) => {
       call.outcome = outcome;
+      call.errorType = outcome === "error" ? (errorType ?? "unexpected") : null;
       resolve();
     },
   };
@@ -100,7 +120,7 @@ function safeName(name: unknown): string {
 }
 
 /** Writes down how the call ended. Does nothing for a call that isn't recorded. */
-export function noteOutcome(ctx: Pick<ServerContext, "http">, outcome: Outcome): void {
+export function noteOutcome(ctx: Pick<ServerContext, "http">, outcome: Outcome, errorType?: ErrorType | null): void {
   const call = ctx.http?.authInfo?.extra?.call as CallNote | null | undefined;
-  call?.note(outcome);
+  call?.note(outcome, errorType);
 }

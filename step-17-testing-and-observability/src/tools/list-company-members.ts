@@ -4,7 +4,7 @@ import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
 import { hasScope, requireTenant } from "../tenant/context";
 import { listCompanyMembers } from "../auth/memberships";
-import { RETRY_READ, forbidden, missingScope, toolError } from "./errors";
+import { RETRY_READ, forbidden, missingScope, outage } from "./errors";
 import { DATA_NOTICE, asData, dataNotice } from "./text";
 
 // No input at all: the company comes from the verified token, never from the
@@ -56,7 +56,7 @@ export function registerListCompanyMembers(server: McpServer): void {
       try {
         members = await listCompanyMembers(env.AUTH_DB, tenant.orgId);
       } catch {
-        return toolError(`Could not list the company's members because the sign-in database did not respond. ${RETRY_READ}`);
+        return outage("auth_database", `Could not list the company's members because the sign-in database did not respond. ${RETRY_READ}`);
       }
 
       const lines = members.map((m) => `- ${m.name} <${m.email}> · ${m.role} · joined ${m.joinedAt.slice(0, 10)}`);

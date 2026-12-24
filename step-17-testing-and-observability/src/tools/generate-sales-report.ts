@@ -1,4 +1,4 @@
-import { errorText } from "../log";
+import { logLine } from "../log";
 import { CLIENT_CAPABILITIES_META_KEY, type McpServer, type ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
@@ -11,7 +11,7 @@ import { hasScope, requireTenant } from "../tenant/context";
 import { envelopeFor } from "../tenant/names";
 import { TASK_STATUS } from "../widgets/resources";
 import { reportPeriod } from "./start-sales-report";
-import { missingScope, toolError } from "./errors";
+import { missingScope, outage, toolError } from "./errors";
 
 // Step 14: generate_sales_report, the task-based way to build a report.
 //
@@ -105,15 +105,15 @@ export function registerGenerateSalesReport(server: McpServer): void {
       try {
         await forTenant(tenant, (db) => recordRun(db, { runId, startedBy: tenant.userId, from, to }));
       } catch {
-        return toolError("No report was started: the sales database did not respond. Try the same call again in a moment.");
+        return outage("database", "No report was started: the sales database did not respond. Try the same call again in a moment.");
       }
       try {
         // With Tasks, a long period waits in the Workflow for the user's answer.
         await startRun({ v: 1, envelope: { ...envelopeFor(tenant) }, runId, needsConfirmation: asTask && long });
       } catch (error) {
-        console.error(`org:${tenant.orgId} request:${tenant.requestId} report:${runId} start failed:`, errorText(error));
+        logLine("error", "report_start_failed", { orgId: tenant.orgId, requestId: tenant.requestId, runId }, error);
         await forTenant(tenant, (db) => endRun(db, runId, "failed", "The report job could not be started.")).catch(() => {});
-        return toolError("No report was started: the report job could not be started. Try the same call again in a moment.");
+        return outage("workflow", "No report was started: the report job could not be started. Try the same call again in a moment.");
       }
 
       if (asTask) {

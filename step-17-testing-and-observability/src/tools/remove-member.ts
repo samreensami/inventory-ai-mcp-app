@@ -5,7 +5,7 @@ import { needsScope } from "../auth/tool-scopes";
 import { CONFIRM_NOTE, confirm, confirmationToken } from "../confirm/confirm";
 import { MemberError, findRemovable, removeMember } from "../company/members";
 import { hasScope, requireTenant } from "../tenant/context";
-import { RETRY_READ, forbidden, missingScope, toolError } from "./errors";
+import { RETRY_READ, forbidden, missingScope, outage, toolError } from "./errors";
 
 // Who to remove. WHICH company is decided by the tenant context.
 const inputSchema = z.strictObject({
@@ -47,7 +47,7 @@ export function registerRemoveMember(server: McpServer): void {
         target = await findRemovable(tenant, email);
       } catch (error) {
         if (error instanceof MemberError) return toolError(error.message);
-        return toolError(`Nobody was removed: the sign-in database did not respond. ${RETRY_READ}`);
+        return outage("auth_database", `Nobody was removed: the sign-in database did not respond. ${RETRY_READ}`);
       }
       const answer = await confirm(ctx, {
         tool: "remove_member",
@@ -65,7 +65,8 @@ export function registerRemoveMember(server: McpServer): void {
       } catch (error) {
         if (error instanceof MemberError) return toolError(error.message);
         // A delete that may or may not have happened: say so, don't guess.
-        return toolError(
+        return outage(
+          "auth_database",
           "The sign-in database did not respond, so the person may or may not have been removed. " +
             "Call list_company_members to check before trying again.",
         );

@@ -24,6 +24,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { SkillsExtension, skillEntry, type Skill, type SkillSource } from "@modelcontextprotocol/server/ext/skills";
 import { getPlaybook } from "../company/playbook";
+import { logLine } from "../log";
 import { type TenantContext, requireTenant } from "../tenant/context";
 import { PLAYBOOK_SKILL, renderPlaybookSkill } from "./company-playbook";
 import monthlySalesReviewSkill from "./monthly-sales-review/SKILL.md?raw";
@@ -92,7 +93,7 @@ const source: SkillSource = {
       // The spec allows a partial listing, and a client still loads a skill
       // by URI (skills/get). So a database that doesn't answer costs only the
       // playbook's entry in this list, never the shared skill.
-      console.error(`org:${tenant.orgId} request:${tenant.requestId} skills/list without the playbook: its database did not answer`);
+      logLine("error", "playbook_not_listed", { orgId: tenant.orgId, requestId: tenant.requestId });
       return { skills: [...shared] };
     }
   },

@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { type Role, findRole } from "../auth/memberships";
 import { DatabaseUnavailableError, findPlacement } from "../db/tenant";
+import { logLine } from "../log";
 import type { TenantContext } from "./context";
 import type { TenantEnvelope } from "./names";
 
@@ -70,7 +71,6 @@ export async function recheckEnvelope(
 }
 
 function refuse(envelope: TenantEnvelope | undefined, reason: EnvelopeRefusal, detail: string): EnvelopeCheck {
-  const who = envelope ? `org:${envelope.orgId} request:${envelope.requestId}` : "org:- request:-";
-  console.warn(`${who} envelope refused: ${reason}`);
+  logLine("warn", "envelope_refused", { orgId: envelope?.orgId, requestId: envelope?.requestId, reason });
   return { ok: false, reason, detail };
 }

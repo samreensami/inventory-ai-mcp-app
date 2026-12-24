@@ -1,4 +1,4 @@
-import type { Outcome } from "../audit/call";
+import type { ErrorType, Outcome } from "../audit/call";
 import { RecoverableError } from "../db/tenant";
 
 // Tool errors the model can act on. We return them as results with
@@ -12,22 +12,34 @@ type ToolError = {
 
 // Step 16: how the audit log should describe each error. Kept beside the
 // result, not in it, so nothing extra is sent to the client.
-const OUTCOME_OF = new WeakMap<object, Outcome>();
+const OUTCOME_OF = new WeakMap<object, { outcome: Outcome; errorType: ErrorType | null }>();
 
-export function toolError(text: string, outcome: Outcome = "error"): ToolError {
+/** An error the caller can fix (the default), or one that isn't an "error" for the audit log: refused, declined... */
+export function toolError(text: string, outcome: Outcome = "error", errorType: ErrorType = "input"): ToolError {
   const result: ToolError = { isError: true, content: [{ type: "text", text }] };
-  OUTCOME_OF.set(result, outcome);
+  OUTCOME_OF.set(result, { outcome, errorType: outcome === "error" ? errorType : null });
   return result;
+}
+
+/** Step 17: something the server depends on failed. `part` tells the log which, so nobody has to guess from the text. */
+export function outage(part: Exclude<ErrorType, "input" | "unexpected">, text: string): ToolError {
+  return toolError(text, "error", part);
 }
 
 /** How a tool's result is recorded in the audit log. */
 export function outcomeOf(result: unknown): Outcome {
   if (typeof result !== "object" || result === null) return "ok";
   const known = OUTCOME_OF.get(result);
-  if (known) return known;
+  if (known) return known.outcome;
   const { isError, resultType } = result as { isError?: boolean; resultType?: string };
   if (resultType === "input_required") return "asked";
   return isError ? "error" : "ok";
+}
+
+/** Which part failed, for a result whose outcome is "error"; null for any other. */
+export function errorTypeOf(result: unknown): ErrorType | null {
+  if (outcomeOf(result) !== "error") return null;
+  return OUTCOME_OF.get(result as object)?.errorType ?? "unexpected";
 }
 
 /**
@@ -36,7 +48,7 @@ export function outcomeOf(result: unknown): Outcome {
  * so retrying is always safe.
  */
 export function databaseError(action: string): ToolError {
-  return toolError(`Could not ${action} because the sales database did not respond. ${RETRY_READ}`);
+  return outage("database", `Could not ${action} because the sales database did not respond. ${RETRY_READ}`);
 }
 
 /**

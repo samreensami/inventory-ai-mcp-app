@@ -2,7 +2,7 @@ import { cimd } from "@better-auth/cimd";
 import { mcp } from "@better-auth/mcp";
 import { APIError, betterAuth } from "better-auth";
 import { jwt, organization } from "better-auth/plugins";
-import { errorText } from "../log";
+import { logLine } from "../log";
 import { listMemberships } from "./memberships";
 
 /**
@@ -70,7 +70,7 @@ export function createAuth({ db, baseURL, secret, onCompanyCreated }: AuthConfig
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
     // Step 16: only the message. Better Auth's extra details can hold the
     // email of someone who mistyped a password.
-    logger: { log: (level, message) => console[level === "debug" ? "log" : level](`auth: ${errorText(message)}`) },
+    logger: { log: (level, message) => logLine(level === "error" || level === "warn" ? level : "info", "auth", {}, message) },
     telemetry: { enabled: false },
 
     databaseHooks: {
@@ -115,10 +115,7 @@ export function createAuth({ db, baseURL, secret, onCompanyCreated }: AuthConfig
             try {
               await onCompanyCreated(organization.id);
             } catch (error) {
-              console.error(
-                `org:${organization.id} could not record the new company's tier:`,
-                errorText(error),
-              );
+              logLine("error", "company_tier_not_recorded", { orgId: organization.id }, error);
             }
           },
         },

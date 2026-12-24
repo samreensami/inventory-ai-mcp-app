@@ -1,4 +1,4 @@
-import { errorText } from "../log";
+import { logLine } from "../log";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
@@ -11,7 +11,7 @@ import { recordImport, stopImport } from "../imports/store";
 import { checkWriteLimit } from "../state/client";
 import { hasScope, requireTenant } from "../tenant/context";
 import { envelopeFor } from "../tenant/names";
-import { missingScope, toolError } from "./errors";
+import { missingScope, outage, toolError } from "./errors";
 import { NO_HIDDEN_TEXT, hasHiddenText } from "./text";
 
 // Step 12: starts a background import. It checks the CSV's shape, records the
@@ -101,16 +101,16 @@ export function registerBulkImportOrders(server: McpServer): void {
           recordImport(db, { importId, startedBy: tenant.userId, totalRows: parsed.rows.length, batches: messages.length }),
         );
       } catch {
-        return toolError("Nothing was imported: the sales database did not respond. Try the same call again in a moment.");
+        return outage("database", "Nothing was imported: the sales database did not respond. Try the same call again in a moment.");
       }
 
       try {
         await sendImportMessages(messages);
       } catch (error) {
-        console.error(`org:${tenant.orgId} request:${tenant.requestId} import:${importId} queue send failed:`, errorText(error));
+        logLine("error", "queue_send_failed", { orgId: tenant.orgId, requestId: tenant.requestId, importId }, error);
         // Nothing was queued: stop the import with the reason, so its status is honest.
         await forTenant(tenant, (db) => stopImport(db, imp, "The import queue did not accept the rows.")).catch(() => {});
-        return toolError("Nothing was imported: the import queue did not accept the rows. Try the same call again in a moment.");
+        return outage("queue", "Nothing was imported: the import queue did not accept the rows. Try the same call again in a moment.");
       }
 
       return {

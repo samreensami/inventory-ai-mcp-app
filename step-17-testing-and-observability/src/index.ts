@@ -10,6 +10,7 @@ import { claimsSchema } from "./auth/identity";
 import { findRole } from "./auth/memberships";
 import { acceptInvitationPage, consentPage, selectCompanyPage, signInPage, webhookSecretsPage } from "./auth/pages";
 import { createServer } from "./server";
+import { logLine } from "./log";
 import { requestLimitWait } from "./state/client";
 // Step 11: the Durable Object class, exported so the runtime can run it
 // (declared in cloudflare.config.ts with exports.durableObject).
@@ -111,12 +112,23 @@ const protectMcp = () => requireMcpAuth(
     // The company comes ONLY from the verified token. Membership and role come
     // from D1, looked up fresh on every request, so a removed member is refused
     // here and a demoted admin is a plain member on their very next call.
+    const requestId = crypto.randomUUID();
+    const who = { orgId: claims.data.org_id, userId: claims.data.sub, requestId };
+    // Step 17: a request stopped here never reaches a tool, so it has no audit
+    // line. This one says that it was stopped, and why.
+    const stopped = (reason: string, action?: string) => logLine("warn", "request_stopped", { ...who, action, reason });
     const role = await findRole(env.AUTH_DB, claims.data.sub, claims.data.org_id);
-    if (role === null) return noLongerMember();
+    if (role === null) {
+      stopped("not_a_member");
+      return noLongerMember();
+    }
 
     // Step 16: before any business database is touched, so a flood stays cheap.
     const wait = await requestLimitWait({ orgId: claims.data.org_id, userId: claims.data.sub });
-    if (wait !== null) return tooManyRequests(wait);
+    if (wait !== null) {
+      stopped("too_many_requests");
+      return tooManyRequests(wait);
+    }
 
     // Which tool this is, read before the SDK can refuse the call by itself.
     const read = await readCall(request);
@@ -124,17 +136,18 @@ const protectMcp = () => requireMcpAuth(
 
     // Which database holds this company's data. No placement: refuse, never
     // guess the shared database (TENANCY.md section 4).
-    const requestId = crypto.randomUUID();
     let placement;
     try {
       placement = await findPlacement(claims.data.org_id, requestId);
     } catch (error) {
       if (error instanceof DatabaseUnavailableError) {
+        stopped("database", read.call?.action);
         return unavailable("The sales database did not respond. Try again in a moment.");
       }
       throw error;
     }
     if (placement === null) {
+      stopped("company_not_set_up", read.call?.action);
       return unavailable("This company isn't set up on the server yet. Ask Stockroom support to finish setting it up.");
     }
 
@@ -216,7 +229,7 @@ export default {
     if (batch.queue === IMPORT_QUEUE) return handleQueueBatch(batch, false);
     if (batch.queue === IMPORT_DLQ) return handleQueueBatch(batch, true);
     // A queue this Worker doesn't know: retry rather than lose the messages.
-    console.error(`messages from unexpected queue ${batch.queue}`);
+    logLine("error", "unknown_queue", { queue: batch.queue, messages: batch.messages.length });
     batch.retryAll();
   },
 } satisfies ExportedHandler<Env>;

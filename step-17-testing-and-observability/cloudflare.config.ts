@@ -20,8 +20,17 @@ export default defineConfig({
     // runs the tests supports dates only up to 2026-12-22. No nodejs_compat flag:
     // Node.js compatibility is on by default for dates from 2026-08-04.
     compatibilityDate: "2026-12-22",
+    // Step 17: what to look at when something breaks (OBSERVABILITY.md).
     observability: {
       enabled: true,
+      // Sign-in, consent and invitation links carry codes and IDs after the
+      // "?", so that part of every address is left out of logs and traces.
+      redactQueryString: true,
+      // Every request, while traffic is small. If the daily allowance runs
+      // short, lower the traces' rate first: the logs hold the audit lines.
+      logs: { enabled: true, headSamplingRate: 1 },
+      // Off unless asked for: "enabled" above turns on the logs only.
+      traces: { enabled: true, headSamplingRate: 1 },
     },
     exports: {
       default: exports.worker(),

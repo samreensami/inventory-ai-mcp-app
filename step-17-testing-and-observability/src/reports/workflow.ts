@@ -1,9 +1,10 @@
-import { errorText } from "../log";
-import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
+import { logLine } from "../log";
+import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig, type WorkflowStepContext } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { DatabaseUnavailableError, RecoverableError, type TenantDb, type TenantScope, forTenant } from "../db/tenant";
 import { recheckEnvelope } from "../tenant/envelope";
 import { NO_PLACEMENT, runAsService } from "../tenant/service";
+import { inSpan } from "../trace";
 import {
   APPROVAL_EVENT,
   APPROVAL_TIMEOUT,
@@ -56,9 +57,23 @@ const MAX_PAGES = 1000;
 type Refused = { refused: string };
 const isRefused = (value: unknown): value is Refused => typeof value === "object" && value !== null && "refused" in value;
 
-function log(params: ReportParams, text: string): void {
+function log(params: ReportParams, status: string, recorded = true): void {
   // The company, run and request only: never report numbers or rows.
-  console.log(`org:${params.envelope.orgId} request:${params.envelope.requestId} report:${params.runId} ${text}`);
+  // recorded: false means the run ended but its company has no database to write that in.
+  logLine("info", "report_run", { orgId: params.envelope.orgId, requestId: params.envelope.requestId, runId: params.runId, status, recorded });
+}
+
+/** Step 17: a step's work in its own span, pointing back at the call that started the report. A retried step gets a new span, with its attempt number. */
+function traced<T>(params: ReportParams, name: string, work: () => Promise<T>): (ctx: Pick<WorkflowStepContext, "attempt">) => Promise<T> {
+  return (ctx) =>
+    inSpan(
+      "workflow.step",
+      { "step.name": name, "step.attempt": ctx.attempt, "report.id": params.runId, "org.id": params.envelope.orgId, "request.id": params.envelope.requestId },
+      (span) => {
+        span.link(params.trace);
+        return work();
+      },
+    );
 }
 
 /**
@@ -81,13 +96,13 @@ async function tenantFor(envelope: ReportParams["envelope"], roles: readonly ("a
 /** Ends the run with a reason, in the company's own database. Safe to run twice. */
 async function recordEnd(params: ReportParams, status: "refused" | "expired" | "failed", reason: string): Promise<void> {
   const done = await runAsService("report-recorder", "endRun", params.envelope, params.runId, status, reason);
-  if (done === NO_PLACEMENT) log(params, `ended (${status}) but the company has no placement; nothing recorded`);
+  if (done === NO_PLACEMENT) log(params, status, false);
 }
 
 /** Step 14: cancels the run with a reason, in the company's own database. Safe to run twice. */
 async function recordCancel(params: ReportParams, reason: string): Promise<void> {
   const done = await runAsService("report-recorder", "cancelRun", params.envelope, params.runId, reason);
-  if (done === NO_PLACEMENT) log(params, "cancelled but the company has no placement; nothing recorded");
+  if (done === NO_PLACEMENT) log(params, "cancelled", false);
 }
 
 /** Runs store code, turning "no such run" into an error the engine won't retry. */
@@ -109,13 +124,13 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
     const { runId } = params;
 
     const refuse = async (reason: string) => {
-      await step.do("record refusal", STEP_CONFIG, () => recordEnd(params, "refused", reason));
+      await step.do("record refusal", STEP_CONFIG, traced(params, "record refusal", () => recordEnd(params, "refused", reason)));
       log(params, "refused");
       return { status: "refused", reason };
     };
 
     const cancel = async (reason: string) => {
-      await step.do("record cancellation", STEP_CONFIG, () => recordCancel(params, reason));
+      await step.do("record cancellation", STEP_CONFIG, traced(params, "record cancellation", () => recordCancel(params, reason)));
       log(params, "cancelled");
       return { status: "cancelled", reason };
     };
@@ -123,12 +138,12 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
     try {
       // 0. Step 14: a period over a year waits for the starter to confirm it.
       if (params.needsConfirmation) {
-        const asked = await step.do("ask for confirmation", STEP_CONFIG, async () => {
+        const asked = await step.do("ask for confirmation", STEP_CONFIG, traced(params, "ask for confirmation", async () => {
           const tenant = await tenantFor(params.envelope, MAY_START, "The person who started the report");
           if (isRefused(tenant)) return tenant;
           await inCompany(tenant, (db) => setStep(db, runId, AWAITING_CONFIRMATION));
           return { asked: true as const };
-        });
+        }));
         if (isRefused(asked)) return await cancel(asked.refused);
 
         let answer;
@@ -139,7 +154,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
         }
 
         // Re-check the answer NOW: the same user who started it, still a member.
-        const decision = await step.do("check confirmation", STEP_CONFIG, async () => {
+        const decision = await step.do("check confirmation", STEP_CONFIG, traced(params, "check confirmation", async () => {
           const payload = confirmationPayloadSchema.safeParse(answer.payload);
           if (!payload.success) return { refused: "The confirmation was malformed, so the report was cancelled." };
           if (payload.data.userId !== params.envelope.userId) {
@@ -150,7 +165,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
           if (!payload.data.accepted) return { refused: "You chose not to run a report over more than a year, so it was cancelled." };
           await inCompany(tenant, (db) => setStep(db, runId, "confirmed"));
           return { confirmed: true as const };
-        });
+        }));
         if (isRefused(decision)) return await cancel(decision.refused);
       }
 
@@ -164,25 +179,25 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
         const stepName = `read orders page ${page}`;
         const cursor: PageCursor | null = after;
         const pageNo = page;
-        const ref: PageRef | Refused = await step.do(stepName, STEP_CONFIG, async (): Promise<PageRef | Refused> => {
+        const ref: PageRef | Refused = await step.do(stepName, STEP_CONFIG, traced(params, stepName, async (): Promise<PageRef | Refused> => {
           const tenant = await tenantFor(params.envelope, MAY_START, "The person who started the report");
           if (isRefused(tenant)) return tenant;
           return inCompany(tenant, (db) => readOrdersPage(db, { runId, page: pageNo, after: cursor, stepName }));
-        });
+        }));
         if (isRefused(ref)) return await refuse(ref.refused);
         after = ref.next;
       } while (after);
 
       // 2. Add the pages up into the report.
-      const totals = await step.do("compute totals", STEP_CONFIG, async () => {
+      const totals = await step.do("compute totals", STEP_CONFIG, traced(params, "compute totals", async () => {
         const tenant = await tenantFor(params.envelope, MAY_START, "The person who started the report");
         if (isRefused(tenant)) return tenant;
         return inCompany(tenant, (db) => saveReport(db, runId));
-      });
+      }));
       if (isRefused(totals)) return await refuse(totals.refused);
       // null: the run had already ended (it can't, here, but don't publish a run that has).
       if (totals === null) return { status: "ended" };
-      log(params, "report saved; waiting for approval");
+      log(params, "awaiting_approval");
 
       // 3. Wait for an admin's approval. The instance sleeps, using no CPU,
       // until approve_report sends the event or the timeout passes.
@@ -191,13 +206,13 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
         approval = await step.waitForEvent("wait for approval", { type: APPROVAL_EVENT, timeout: APPROVAL_TIMEOUT });
       } catch {
         const reason = `No admin approved the report within ${APPROVAL_TIMEOUT}. Start a new report to try again.`;
-        await step.do("record expiry", STEP_CONFIG, () => recordEnd(params, "expired", reason));
+        await step.do("record expiry", STEP_CONFIG, traced(params, "record expiry", () => recordEnd(params, "expired", reason)));
         log(params, "expired");
         return { status: "expired", reason };
       }
 
       // 4. Publish, after re-checking BOTH people's rights now, not when they acted.
-      const published = await step.do("publish", STEP_CONFIG, async () => {
+      const published = await step.do("publish", STEP_CONFIG, traced(params, "publish", async () => {
         const payload = approvalPayloadSchema.safeParse(approval.payload);
         if (!payload.success) return { refused: "The approval event was malformed." };
         const approverEnvelope = { orgId: params.envelope.orgId, userId: payload.data.approverId, requestId: payload.data.requestId };
@@ -207,7 +222,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
         if (isRefused(starter)) return starter;
         const ok = await inCompany(starter, (db) => publishReport(db, runId, payload.data.approverId));
         return ok ? { published: true as const } : { refused: "The run had already ended, so the report was not published." };
-      });
+      }));
       if (isRefused(published)) return await refuse(published.refused);
       log(params, "published");
       return { status: "published" };
@@ -220,10 +235,10 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
         error instanceof NonRetryableError || (error instanceof Error && error.message === "The sales database did not respond.")
           ? error.message
           : "A step of the report failed after several tries.";
-      console.error(`org:${params.envelope.orgId} report:${runId} failed:`, errorText(error));
-      await step.do("record failure", STEP_CONFIG, () =>
+      logLine("error", "report_run_failed", { orgId: params.envelope.orgId, requestId: params.envelope.requestId, runId }, error);
+      await step.do("record failure", STEP_CONFIG, traced(params, "record failure", () =>
         recordEnd(params, "failed", `${reason.slice(0, 300)} Start a new report; if it fails again, ask an admin to check the server's logs.`),
-      );
+      ));
       log(params, "failed");
       throw error;
     }

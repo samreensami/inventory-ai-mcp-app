@@ -1,7 +1,9 @@
 import { recordAudit } from "../audit/audit";
-import { type TenantDb, findPlacement, forTenant } from "../db/tenant";
+import type { ErrorType } from "../audit/call";
+import { DatabaseUnavailableError, type TenantDb, findPlacement, forTenant } from "../db/tenant";
 import { loadEvent, markPublished } from "../events/outbox";
 import { failDeadBatch, stopImport } from "../imports/store";
+import { logLine } from "../log";
 import { cancelRun, endRun } from "../reports/store";
 import type { TenantEnvelope } from "./names";
 
@@ -62,16 +64,16 @@ export async function runAsService<S extends ServiceName, A extends keyof Servic
   const started = Date.now();
   // Who did it: the service, never the person whose request started the work.
   // A read is only logged; a change also gets an audit record.
-  if (READ_ONLY.has(action)) console.log(`org:${orgId} request:${requestId} actor:service:${service} ${action}`);
-  const record = (outcome: "ok" | "error") =>
+  if (READ_ONLY.has(action)) logLine("info", "service_read", { orgId, requestId, service, action });
+  const record = (outcome: "ok" | "error", errorType?: ErrorType) =>
     READ_ONLY.has(action)
       ? undefined
-      : recordAudit(scope, { actorKind: "service", actorId: service, app: null, action, outcome, durationMs: Date.now() - started });
+      : recordAudit(scope, { actorKind: "service", actorId: service, app: null, action, outcome, durationMs: Date.now() - started, errorType });
   let result: Result<Services[S][A]>;
   try {
     result = await forTenant(scope, (db) => run(db, ...args));
   } catch (error) {
-    await record("error");
+    await record("error", error instanceof DatabaseUnavailableError ? "database" : "unexpected");
     throw error;
   }
   await record("ok");

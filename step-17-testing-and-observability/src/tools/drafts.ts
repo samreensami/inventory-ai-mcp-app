@@ -11,7 +11,7 @@ import { checkWriteLimit, ownerOf, userStateFor } from "../state/client";
 import type { Draft } from "../state/user-state";
 import { hasScope, requireTenant } from "../tenant/context";
 import { itemSchema, latestAllowedDate, orderOutputSchema, todayUtc } from "./create-order";
-import { missingScope, toolError } from "./errors";
+import { missingScope, outage, toolError } from "./errors";
 import { DATA_NOTICE, asData, dataNotice, plainLine } from "./text";
 
 // Step 11: a draft order the user builds over several messages, kept in their
@@ -86,7 +86,7 @@ export function registerDraftTools(server: McpServer): void {
       try {
         result = await userStateFor(tenant).addToDraft(ownerOf(tenant), { customer, order_date, items });
       } catch {
-        return toolError(STATE_DOWN);
+        return outage("state", STATE_DOWN);
       }
       if (!result.ok) return toolError(result.reason);
       return { content: [{ type: "text", text: describeDraft(result.draft) }], structuredContent: { draft: result.draft, data_notice: DATA_NOTICE } };
@@ -108,7 +108,7 @@ export function registerDraftTools(server: McpServer): void {
       try {
         draft = await userStateFor(tenant).viewDraft(ownerOf(tenant));
       } catch {
-        return toolError("The draft store did not respond. Try the same call again in a moment.");
+        return outage("state", "The draft store did not respond. Try the same call again in a moment.");
       }
       return { content: [{ type: "text", text: describeDraft(draft) }], structuredContent: { draft, ...(draft && { data_notice: DATA_NOTICE }) } };
     },
@@ -143,7 +143,7 @@ export function registerDraftTools(server: McpServer): void {
       try {
         draft = await userStateFor(tenant).viewDraft(ownerOf(tenant));
       } catch {
-        return toolError(STATE_DOWN);
+        return outage("state", STATE_DOWN);
       }
       if (draft) {
         const answer = await confirm(ctx, {
@@ -160,7 +160,7 @@ export function registerDraftTools(server: McpServer): void {
       try {
         result = await userStateFor(tenant).clearDraft(ownerOf(tenant));
       } catch {
-        return toolError(STATE_DOWN);
+        return outage("state", STATE_DOWN);
       }
       if (result.reason) return toolError(result.reason);
       return {
@@ -206,7 +206,7 @@ export function registerDraftTools(server: McpServer): void {
       try {
         begun = await state.beginSubmit(owner, confirm_not_saved);
       } catch {
-        return toolError(STATE_DOWN);
+        return outage("state", STATE_DOWN);
       }
 
       switch (begun.status) {
@@ -255,7 +255,8 @@ export function registerDraftTools(server: McpServer): void {
         }
         if (error instanceof DatabaseUnavailableError) {
           await release(true);
-          return toolError(
+          return outage(
+            "database",
             "The sales database did not respond, so the order may or may not have been saved. The draft is kept. Call " +
               "list_orders for this customer and date before doing anything else.",
           );
@@ -271,7 +272,8 @@ export function registerDraftTools(server: McpServer): void {
       } catch {
         // The order IS saved; only clearing the draft failed. Mark it so a retry can't save it twice.
         await release(true);
-        return toolError(
+        return outage(
+          "state",
           `Order ${order.order_no} was saved, but the draft could not be cleared. Don't submit again: call clear_draft.`,
         );
       }

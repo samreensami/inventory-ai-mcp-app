@@ -1,4 +1,5 @@
-import { errorText } from "../log";
+import { logLine } from "../log";
+import { inSpan } from "../trace";
 import { env } from "cloudflare:workers";
 import pg from "pg";
 
@@ -60,8 +61,10 @@ export async function withConnection<T>(binding: string, work: (client: pg.Clien
   // If the connection drops while idle, pg emits "error" on the client. With
   // no listener that would crash the request; with one, it is logged and the
   // query in flight fails normally. Only the message: never rows or SQL.
-  client.on("error", (error) => console.error("database connection error:", errorText(error)));
-  await client.connect();
+  client.on("error", (error) => logLine("error", "database_connection_dropped", { binding }, error));
+  // Its own span: slow here means no free connection or a sleeping database,
+  // slow in db.query means the query itself.
+  await inSpan("db.connect", { "db.binding": binding }, () => client.connect());
   try {
     return await work(client);
   } finally {

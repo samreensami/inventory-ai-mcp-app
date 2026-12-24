@@ -1,12 +1,12 @@
-import { errorText } from "../log";
 import { env } from "cloudflare:workers";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { forTenant } from "../db/tenant";
 import { embedderFor } from "../search/embed";
+import { embedForTool } from "../search/embed-logged";
 import { MAX_PRODUCTS, searchProducts } from "../search/products";
 import { requireTenant } from "../tenant/context";
-import { readFailure, toolError } from "./errors";
+import { outage, readFailure } from "./errors";
 import { DATA_NOTICE, asData, dataNotice, plainLine } from "./text";
 
 const inputSchema = z.strictObject({
@@ -60,10 +60,9 @@ export function registerFindProducts(server: McpServer): void {
 
       let vector: number[];
       try {
-        [vector] = (await embedder.embed([query])) as [number[]];
-      } catch (error) {
-        console.error(JSON.stringify({ event: "embedding_failed", orgId: tenant.orgId, requestId: tenant.requestId, error: errorText(error) }));
-        return toolError("Could not search the products because the embeddings service did not respond. Try the same call again in a moment.");
+        [vector] = (await embedForTool(embedder, [query], tenant)) as [number[]];
+      } catch {
+        return outage("embeddings", "Could not search the products because the embeddings service did not respond. Try the same call again in a moment.");
       }
 
       let result;

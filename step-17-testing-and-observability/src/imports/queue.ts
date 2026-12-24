@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import type { TenantEnvelope } from "../tenant/names";
+import { currentTrace, inSpan } from "../trace";
 import { BATCH_SIZE, type ImportMessage, type ImportRow } from "./message";
 
 // Step 12: the producer. The only code that sends to the ORDER_IMPORTS queue.
@@ -25,5 +26,11 @@ export function importMessages(envelope: TenantEnvelope, importId: string, rows:
  * 256 KB per call. It either accepts them all or throws.
  */
 export async function sendImportMessages(messages: ImportMessage[]): Promise<void> {
-  await env.ORDER_IMPORTS.sendBatch(messages.map((body) => ({ body, contentType: "json" as const })));
+  const first = messages[0];
+  const facts = { "message.kind": "order-import-batch", "message.count": messages.length, "import.id": first?.importId, "org.id": first?.envelope.orgId, "request.id": first?.envelope.requestId };
+  await inSpan("queue.send", facts, async () => {
+    // Step 17: each message says which trace sent it, so its consumer can point back here.
+    const trace = currentTrace();
+    await env.ORDER_IMPORTS.sendBatch(messages.map((body) => ({ body: trace ? { ...body, trace } : body, contentType: "json" as const })));
+  });
 }

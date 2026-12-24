@@ -1,4 +1,4 @@
-import { errorText } from "../log";
+import { logLine } from "../log";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
@@ -8,7 +8,7 @@ import { startRun } from "../reports/runner";
 import { checkWriteLimit } from "../state/client";
 import { hasScope, requireTenant } from "../tenant/context";
 import { envelopeFor } from "../tenant/names";
-import { missingScope, toolError } from "./errors";
+import { missingScope, outage } from "./errors";
 
 // Step 13: starts a generate_sales_report Workflow run and answers at once
 // with its run ID. The Workflow does the work (src/reports/workflow.ts);
@@ -75,16 +75,16 @@ export function registerStartSalesReport(server: McpServer): void {
       try {
         await forTenant(tenant, (db) => recordRun(db, { runId, startedBy: tenant.userId, from, to }));
       } catch {
-        return toolError("No report was started: the sales database did not respond. Try the same call again in a moment.");
+        return outage("database", "No report was started: the sales database did not respond. Try the same call again in a moment.");
       }
 
       try {
         // The envelope comes from the verified tenant context, never from input.
         await startRun({ v: 1, envelope: { ...envelopeFor(tenant) }, runId });
       } catch (error) {
-        console.error(`org:${tenant.orgId} request:${tenant.requestId} report:${runId} start failed:`, errorText(error));
+        logLine("error", "report_start_failed", { orgId: tenant.orgId, requestId: tenant.requestId, runId }, error);
         await forTenant(tenant, (db) => endRun(db, runId, "failed", "The report job could not be started.")).catch(() => {});
-        return toolError("No report was started: the report job could not be started. Try the same call again in a moment.");
+        return outage("workflow", "No report was started: the report job could not be started. Try the same call again in a moment.");
       }
 
       return {

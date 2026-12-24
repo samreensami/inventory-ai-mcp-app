@@ -1,6 +1,7 @@
 import { forTenant } from "../db/tenant";
 import type { TenantContext } from "../tenant/context";
-import type { CallNote, Outcome } from "./call";
+import { logLine } from "../log";
+import type { CallNote, ErrorType, Outcome } from "./call";
 
 // Step 16, instruction 6: the audit log. Who called which tool, when, and how
 // it ended. NEVER the arguments, the result, a name, an email or a secret:
@@ -30,10 +31,12 @@ export interface AuditRecord {
   action: string;
   outcome: Outcome;
   durationMs: number;
+  /** Step 17: which part failed. Only in the log line: the table keeps who did what, not why it broke. */
+  errorType?: ErrorType | null;
 }
 
 export async function recordAudit(scope: AuditScope, record: AuditRecord): Promise<void> {
-  console.log(JSON.stringify({ event: "audit", orgId: scope.orgId, requestId: scope.requestId, ...record }));
+  logLine("info", "audit", { orgId: scope.orgId, requestId: scope.requestId, ...record, errorType: record.errorType ?? null });
   try {
     await forTenant(scope, (db) =>
       db.query(
@@ -73,5 +76,6 @@ export async function auditCall(tenant: TenantContext, app: string, call: CallNo
     action: call.action,
     outcome,
     durationMs: Math.max(0, Date.now() - started),
+    errorType: outcome === "error" ? (call.errorType ?? "unexpected") : null,
   });
 }

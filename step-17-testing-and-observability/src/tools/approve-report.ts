@@ -1,4 +1,4 @@
-import { errorText } from "../log";
+import { logLine } from "../log";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { needsScope } from "../auth/tool-scopes";
@@ -8,7 +8,7 @@ import { sendApproval } from "../reports/runner";
 import { findRun } from "../reports/store";
 import { checkWriteLimit } from "../state/client";
 import { hasScope, requireTenant } from "../tenant/context";
-import { forbidden, missingScope, readFailure, toolError } from "./errors";
+import { forbidden, missingScope, outage, readFailure, toolError } from "./errors";
 
 // Step 13: a company admin approves a report that is waiting, which sends the
 // approval event to its Workflow run. Publishing happens in the run's own
@@ -83,8 +83,8 @@ export function registerApproveReport(server: McpServer): void {
         // Who approved comes from the verified tenant context, never from input.
         await sendApproval(run_id, { approverId: tenant.userId, requestId: tenant.requestId });
       } catch (error) {
-        console.error(`org:${tenant.orgId} request:${tenant.requestId} report:${run_id} approval send failed:`, errorText(error));
-        return toolError("The approval could not be sent to the report job. Try the same call again in a moment.");
+        logLine("error", "approval_send_failed", { orgId: tenant.orgId, requestId: tenant.requestId, runId: run_id }, error);
+        return outage("workflow", "The approval could not be sent to the report job. Try the same call again in a moment.");
       }
 
       return {

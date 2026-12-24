@@ -9,9 +9,10 @@ import {
 } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import { logLine } from "../log";
 import { ownerOf, userStateFor } from "../state/client";
 import { requireTenant } from "../tenant/context";
-import { toolError } from "../tools/errors";
+import { outage, toolError } from "../tools/errors";
 
 // Step 16, instruction 4: the server itself asks the person before a risky
 // action. A sentence in a tool description only ASKS the model to check with
@@ -187,13 +188,13 @@ export async function confirm(
     first = await userStateFor(tenant).useConfirmation(ownerOf(tenant), payload.id);
   } catch {
     // Fail closed: without the record we can't tell a repeat from a first use.
-    return toolError(`The confirmation could not be checked. ${START_AGAIN}`);
+    return outage("state", `The confirmation could not be checked. ${START_AGAIN}`);
   }
   return first ? null : refuse(ctx, what, "used");
 }
 
 function refuse(ctx: ServerContext, what: Confirmation, reason: string): ReturnType<typeof toolError> {
   const { orgId, userId, requestId } = requireTenant(ctx);
-  console.warn(JSON.stringify({ event: "confirmation_refused", orgId, userId, requestId, tool: what.tool, reason }));
+  logLine("warn", "confirmation_refused", { orgId, userId, requestId, tool: what.tool, reason });
   return toolError(REFUSED, "refused");
 }

@@ -1,4 +1,5 @@
-import { errorText } from "../log";
+import { logLine } from "../log";
+import { inSpan } from "../trace";
 import { env } from "cloudflare:workers";
 import type { EventMessage } from "./message";
 import type { OutboxRef } from "./outbox";
@@ -26,12 +27,14 @@ export async function publishAfterCommit(refs: readonly OutboxRef[]): Promise<nu
   // Duplicates (a stuck row that is also new) cost nothing: subscribers dedupe by event ID.
   const unique = [...new Map(refs.map((r) => [r.eventId, r])).values()];
   if (unique.length === 0) return 0;
+  const { orgId, requestId } = unique[0]!.envelope;
   try {
-    await env.ORDER_IMPORTS.sendBatch(eventMessages(unique).map((body) => ({ body, contentType: "json" as const })));
+    await inSpan("queue.send", { "message.kind": "event-publish", "message.count": unique.length, "org.id": orgId, "request.id": requestId }, () =>
+      env.ORDER_IMPORTS.sendBatch(eventMessages(unique).map((body) => ({ body, contentType: "json" as const }))),
+    );
     return unique.length;
   } catch (error) {
-    const who = `org:${unique[0]!.envelope.orgId} request:${unique[0]!.envelope.requestId}`;
-    console.warn(`${who} event send failed, left in the outbox: ${errorText(error)}`);
+    logLine("warn", "event_send_failed", { orgId, requestId, events: unique.length }, error);
     return 0;
   }
 }
