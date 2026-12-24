@@ -18,7 +18,8 @@ Route: FDE Hackathon
 ### Still to do by hand
 
 - Done 2026-12-24: I created the two production secrets in a git-ignored file, and Claude deployed with it (`npx cf deploy --secrets-file`), because the Worker didn't exist yet. Checked live without signing in: `/mcp` answers 401 with no token and with a fake one, five closed organization endpoints answer 404, the sign-in page and the signing keys (read from D1) load, and step 16 still answers.
-- Sign up and create the companies again (step 17 has its own sign-in database), then register Northwind's dedicated database and add the sample orders.
+- Done 2026-12-24: I signed up with two emails. Northwind Retail (the first, in Claude) is on the enterprise tier with its own database, and Riverside Supplies (the second, in ChatGPT) is on the shared tier. I approved the setup, and Claude ran `tenant:register` and `db:seed` and renamed the first company to "Northwind Retail" in D1. Each company has 140 sample orders (279 items, 2,415,160.00 in total), counted in its own database, and none in the other's.
+- Still missing for the evals: no policies are loaded, and the products have no embeddings yet, so `find_products` and `search_sales_policy` have nothing to find.
 - Connect the new `/mcp` URL in Claude and ChatGPT.
 
 ### Tests
