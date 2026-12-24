@@ -16,9 +16,10 @@ export default defineConfig({
     // Each step deploys as its own Worker, so earlier steps stay live while they are graded.
     name: "learn-mcp-step-17",
     entrypoint,
-    // The day step 17 was created, in UTC (AGENTS.md). No nodejs_compat flag:
+    // Step 17 was created on 2026-12-24 (UTC), but the pinned Workers runtime that
+    // runs the tests supports dates only up to 2026-12-22. No nodejs_compat flag:
     // Node.js compatibility is on by default for dates from 2026-08-04.
-    compatibilityDate: "2026-12-24",
+    compatibilityDate: "2026-12-22",
     observability: {
       enabled: true,
     },

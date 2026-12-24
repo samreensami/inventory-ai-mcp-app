@@ -13,7 +13,7 @@ Route: FDE Hackathon
 - **Hyperdrive reused:** step 14's `learn-mcp-step-14-db` (`107fa08ce6864eca871048feb002f94f`) and `learn-mcp-step-14-tenant-northwind` (`04dc28a363154f4dafec220680f0ec10`), both as `stockroom_connector` with caching off.
 - **No new Neon branch:** Neon is at 10 of 10 branches. Steps 11 to 17 share the `step-11` branch and steps 10 to 17 share Northwind's `step-10` branch, so any Neon migration step 17 adds must stay additive. No Neon migration was run and no connector password was reset in this setup.
 - **Env files:** copied by a script that printed no values. `.dev.vars` has a freshly generated `BETTER_AUTH_SECRET` and `CONFIRMATION_KEY`; `.dev.vars.step-17` and `.dev.vars.tenant-northwind` hold the same connection strings as step 16. All three are git-ignored.
-- **Compatibility date:** `2026-12-24`, today's date in UTC.
+- **Compatibility date:** `2026-12-22`, not today's date. With `2026-12-24` no test could start, because the pinned Workers runtime (`workerd` 1.20261208.1) supports dates only up to `2026-12-22`. The tests and the deployed Worker should use the same date.
 
 ### Still to do by hand
 
@@ -23,4 +23,4 @@ Route: FDE Hackathon
 
 ### Tests
 
-- After the copy: `npm run typecheck` passes. TESTS_PENDING
+- After the copy: `npm run typecheck` passes. All 750 tests pass (32 files), in one run of about 10 minutes. The first run started no tests, because of the compatibility date above.
