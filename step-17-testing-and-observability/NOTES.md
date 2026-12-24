@@ -1,0 +1,26 @@
+# Step 17 notes: Testing and observability
+
+Live server: not deployed yet. It will be https://learn-mcp-step-17.techbitz-ai-solutions-2.workers.dev/mcp
+Route: FDE Hackathon
+
+## My decisions
+
+### Step 17 setup (instruction 1, 2026-12-24)
+
+- **Copied from step 16** following "Copying a step" in AGENTS.md: source and config only (no README, NOTES, screenshots, `node_modules`, `.cloudflare` or `dist`). Every `learn-mcp-step-16` name became `learn-mcp-step-17`, `.dev.vars.step-16` became `.dev.vars.step-17`, and CI is `.github/workflows/step-17.yml`, which runs in and watches `step-17-testing-and-observability`.
+- **Second Cloudflare account, same profile:** the `step14-account` `cf` profile is now bound to `step-17-testing-and-observability/` too (`cf auth activate`). The binding lives in the CLI's config on my computer; no token is in the repo.
+- **Step 17's own resources, in the second account:** D1 `learn-mcp-step-17-auth` (`4010e2f0-f6d0-43ea-b416-98c8b72ad4bd`) with the sign-in migration applied locally and remotely, KV `learn-mcp-step-17-config` (`ebf90c0441734413beb8281c4c5cf463`), and queues `learn-mcp-step-17-order-imports` and `learn-mcp-step-17-order-imports-dlq`. The Worker `learn-mcp-step-17` and Workflow `learn-mcp-step-17-sales-report` are created on the first deploy.
+- **Hyperdrive reused:** step 14's `learn-mcp-step-14-db` (`107fa08ce6864eca871048feb002f94f`) and `learn-mcp-step-14-tenant-northwind` (`04dc28a363154f4dafec220680f0ec10`), both as `stockroom_connector` with caching off.
+- **No new Neon branch:** Neon is at 10 of 10 branches. Steps 11 to 17 share the `step-11` branch and steps 10 to 17 share Northwind's `step-10` branch, so any Neon migration step 17 adds must stay additive. No Neon migration was run and no connector password was reset in this setup.
+- **Env files:** copied by a script that printed no values. `.dev.vars` has a freshly generated `BETTER_AUTH_SECRET` and `CONFIRMATION_KEY`; `.dev.vars.step-17` and `.dev.vars.tenant-northwind` hold the same connection strings as step 16. All three are git-ignored.
+- **Compatibility date:** `2026-12-24`, today's date in UTC.
+
+### Still to do by hand
+
+- Before the first deploy: create the production `BETTER_AUTH_SECRET` and `CONFIRMATION_KEY` in a git-ignored file.
+- After the first deploy: sign up and create the companies again (step 17 has its own sign-in database), then register Northwind's dedicated database and add the sample orders.
+- Connect the new `/mcp` URL in Claude and ChatGPT.
+
+### Tests
+
+- After the copy: `npm run typecheck` passes. TESTS_PENDING
