@@ -1,6 +1,6 @@
 # Step 17 notes: Testing and observability
 
-Live server: not deployed yet. It will be https://learn-mcp-step-17.techbitz-ai-solutions-2.workers.dev/mcp
+Live server: https://learn-mcp-step-17.techbitz-ai-solutions-2.workers.dev/mcp
 Route: FDE Hackathon
 
 ## My decisions
@@ -17,8 +17,8 @@ Route: FDE Hackathon
 
 ### Still to do by hand
 
-- Before the first deploy: create the production `BETTER_AUTH_SECRET` and `CONFIRMATION_KEY` in a git-ignored file.
-- After the first deploy: sign up and create the companies again (step 17 has its own sign-in database), then register Northwind's dedicated database and add the sample orders.
+- Done 2026-12-24: I created the two production secrets in a git-ignored file, and Claude deployed with it (`npx cf deploy --secrets-file`), because the Worker didn't exist yet. Checked live without signing in: `/mcp` answers 401 with no token and with a fake one, five closed organization endpoints answer 404, the sign-in page and the signing keys (read from D1) load, and step 16 still answers.
+- Sign up and create the companies again (step 17 has its own sign-in database), then register Northwind's dedicated database and add the sample orders.
 - Connect the new `/mcp` URL in Claude and ChatGPT.
 
 ### Tests
