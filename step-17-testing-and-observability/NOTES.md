@@ -92,4 +92,23 @@ FAIL  [1d] Only src/db/client.ts and src/db/tenant.ts import the database driver
 
 - **Every rule can fail:** each one was broken on a throwaway copy, and the check caught them all. It also fails when a folder is missing, when a search has an error, and when a search no longer finds the code it guards.
 - **Allowed and not checked:** one tool file importing another (`drafts.ts` and `generate-sales-report.ts` do).
-- **Not in CI yet:** that is instruction 7.
+
+### CI, deploy and live observability (instruction 7, 2026-12-26)
+
+- **CI:** `.github/workflows/step-17.yml` runs the architecture check as its own job, then the cross-tenant tests (8 files) and all other tests (40 files) as two named steps.
+- **Deployed:** version `f52e422e-9ca5-4ec0-b8d0-814d4e199e30`.
+- **Live calls:** three from Claude and three from ChatGPT. All six have an `audit` line with `outcome` = `ok`.
+
+| Tool | Client | Tool time |
+| --- | --- | --- |
+| `answer_business_question` | Claude | 1,348 ms |
+| `search_sales_policy` | Claude | 1,832 ms |
+| `list_orders` | Claude | 1,497 ms |
+| `get_sales_summary` | ChatGPT | 66 ms |
+| `search_sales_policy` | ChatGPT | 275 ms |
+| `list_orders` | ChatGPT | 50 ms |
+
+- **The trace I looked at:** `cd4907b950e393e102d15b383e43cdb4`, `search_sales_policy` from Claude, 4,479 ms in all. Workers AI took 305 ms. Most of the rest was waiting for the database: each query took about 230 to 280 ms.
+- **Why Claude's calls are slower:** Claude's request ran in Cloudflare's IAD location (Washington) and ChatGPT's in SIN (Singapore), where a query took 6 to 38 ms. The two clients were also signed in to different companies with different databases, so this is one likely cause, not a proof.
+- **Found: a false alarm.** Every database connection logs `database_connection_dropped` at level `error` when we close it ourselves. The calls all worked. Real drops would be hidden among these lines. Not fixed yet.
+- **Not a problem:** seven requests of 78 to 208 seconds, marked `canceled`. They are Claude's `subscriptions/listen` calls, which stay open to wait for changes. They make the 95th percentile of all requests look bad, so measure tool calls with `durationMs` on the `audit` lines.
