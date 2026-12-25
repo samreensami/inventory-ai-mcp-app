@@ -1,4 +1,6 @@
-# Step 17 in CI: the typecheck and every test, including the retrieval
+# Step 17 in CI, on every push that changes this step: the architecture check,
+# the typecheck and every test. The cross-tenant tests have a step of their own,
+# so a leak between companies is named in the run. The rest include the retrieval
 # question set (evals/retrieval.json) with the test embedder. The build fails
 # if found-in-the-top-three or correct abstentions drop below the minimums.
 #
@@ -21,6 +23,17 @@ permissions:
   contents: read
 
 jobs:
+  # The boundaries in ARCHITECTURE.md. Its own job: it needs no packages and no
+  # database, so it answers in seconds, and it reports even when a test fails.
+  architecture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Architecture check
+        working-directory: step-17-testing-and-observability
+        run: bash scripts/check-architecture.sh
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -49,4 +62,10 @@ jobs:
           cache-dependency-path: step-17-testing-and-observability/package-lock.json
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      - name: Cross-tenant tests
+        run: npm test -- test/tenancy test/tenant-isolation.test.ts
+      # Everything the step above didn't run, so a new test file always lands in one of the two.
+      # It runs even if a cross-tenant test failed, so one push shows every failure.
+      - name: All other tests
+        if: ${{ !cancelled() }}
+        run: npm test -- --exclude "test/tenancy/**" --exclude test/tenant-isolation.test.ts
