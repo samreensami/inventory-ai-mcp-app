@@ -76,3 +76,20 @@ Route: FDE Hackathon
 - **Corrected while doing this:** a report task call that failed after it was noted as "ok" is now recorded as an error.
 - **Known risk:** a webhook address's path is still visible in Cloudflare's own span (see `OBSERVABILITY.md`).
 - **Not proven until the deploy in instruction 7:** how the spans look in the dashboard, and that spans inside a Workflow appear there. The tests check what our code sends to the tracing API.
+
+### Architecture check (instruction 6, 2026-12-25)
+
+- **I decided each rule** in `ARCHITECTURE.md`, one at a time, from what the code does today. `bash scripts/check-architecture.sh` checks them in 18 searches. All pass, and no server code changed.
+- **The first run failed on two lines I hadn't changed**, so I decided whether the rule or the code was wrong:
+  - `src/imports/store.ts` runs `ROLLBACK TO SAVEPOINT`, which undoes one bad row and doesn't end the transaction. I made that one file a named exception.
+  - `src/search/queries.ts` runs `SET LOCAL hnsw.iterative_scan`, which has nothing to do with the tenant. The search was too wide, so it was narrowed.
+- **A deliberate break:** I added `import pg from "pg";` to `src/tools/list-orders.ts`, ran the check, and undid it without committing. It ended with exit code 1 and printed:
+
+```text
+FAIL  [1d] Only src/db/client.ts and src/db/tenant.ts import the database driver
+      src/tools/list-orders.ts:1: import pg from "pg";
+```
+
+- **Every rule can fail:** each one was broken on a throwaway copy, and the check caught them all. It also fails when a folder is missing, when a search has an error, and when a search no longer finds the code it guards.
+- **Allowed and not checked:** one tool file importing another (`drafts.ts` and `generate-sales-report.ts` do).
+- **Not in CI yet:** that is instruction 7.
