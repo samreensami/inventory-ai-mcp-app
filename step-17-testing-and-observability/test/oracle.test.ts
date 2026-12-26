@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import northwindPolicy from "../policies/northwind/discounts.md?raw";
 import riversidePolicy from "../policies/shared-company/discounts.md?raw";
 import oracleFile from "../verification/oracle.md?raw";
-import { type Json, callsFor, cents, compareCase, compareCrossTenant, orgIds, parseOracle } from "../scripts/oracle-lib";
+import { type Json, callsFor, cents, compareCase, compareCrossTenant, orgIds, outcomeOf, parseOracle } from "../scripts/oracle-lib";
 
 // Step 17, instruction 8: a comparison that can't fail proves nothing. These
 // tests give it wrong answers and check that it says so. The figures are made
@@ -66,6 +66,23 @@ describe("comparing", () => {
     const none = oracle(7, "Northwind", "- **Number of orders:** 0\n- **Revenue:** 0.00");
     expect(allOk(compareCase(none, [{ orders: [], matching: { orders: 0, revenue: 0 } }]))).toBe(true);
     expect(allOk(compareCase(none, [{}]))).toBe(false);
+  });
+});
+
+describe("a case expected to fail", () => {
+  const refund = oracle(11, "Northwind", "- **Revenue:** 95.00\n- **Expected to fail:** yes. A refund.");
+  const outcome = (revenue: number, compared = true) => outcomeOf(refund, compareCase(refund, [{ totals: { revenue } }]), compared);
+
+  it("must mismatch; a match, or a broken tool call, is a real failure", () => {
+    expect(outcome(100)).toBe("EXPECTED FAIL");
+    expect(outcome(95)).toBe("FAIL");
+    expect(outcome(100, false)).toBe("FAIL");
+  });
+
+  it("excuses only a case the oracle marks", () => {
+    const normal = oracle(1, "Northwind", "- **Revenue:** 95.00");
+    expect(outcomeOf(normal, compareCase(normal, [{ totals: { revenue: 100 } }]), true)).toBe("FAIL");
+    expect(outcomeOf(normal, compareCase(normal, [{ totals: { revenue: 95 } }]), true)).toBe("PASS");
   });
 });
 

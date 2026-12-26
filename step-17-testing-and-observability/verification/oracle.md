@@ -92,6 +92,13 @@ I ran my own SQL in Neon's SQL editor: Northwind (org `mn9rMx2570qALDGUwsxyzl5LY
 - **May appear:** no approval is needed, because a salesperson may give up to 10% (Riverside's own rule, `policies/shared-company/discounts.md`, point 1).
 - **How I got it:** I read both policy files myself.
 
+### 11. A refund the server doesn't know about
+- **Ask as:** Northwind
+- **Question:** October 2026 sales after a 500.00 refund
+- **Revenue:** 196060.00
+- **Expected to fail:** yes. The server does not know about the refund, so it should report the full October revenue. This case is here to prove the comparison catches a wrong total.
+- **How I got it:** October revenue 196560.00 (case 1) minus a refund of 500.00.
+
 ## What these cases can't show
 
 Both companies were loaded with the same sample sales. So a sales figure that leaked from one to the other would look like a right answer. Only case 10 can show a leak here, because the discount policies differ. The cross-tenant tests cover sales data.

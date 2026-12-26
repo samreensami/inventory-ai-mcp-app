@@ -9,12 +9,13 @@
 // sees a password. It keeps the two access tokens in memory, never prints or
 // saves them, and asks for no refresh token.
 //
-// Writes verification/oracle-results.md. Exits 1 on any mismatch.
+// Writes verification/oracle-results.md. Exits 1 on any mismatch,
+// except in a case the oracle marks as expected to fail, which must mismatch.
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { type Check, type Json, type ToolCall, type User, callsFor, compareCase, compareCrossTenant, orgIds, parseOracle } from "./oracle-lib.ts";
+import { type Check, type Json, type Outcome, type ToolCall, type User, callsFor, compareCase, compareCrossTenant, orgIds, outcomeOf, parseOracle } from "./oracle-lib.ts";
 
 const ORIGIN = "https://learn-mcp-step-17.techbitz-ai-solutions-2.workers.dev";
 const MCP_URL = `${ORIGIN}/mcp`;
@@ -168,10 +169,11 @@ async function callTool(token: string, { tool, args }: ToolCall): Promise<ToolRe
 
 const tokens = await signInBoth(await registerClient());
 
-const report: { id: number; title: string; user: User; calls: ToolCall[]; checks: Check[] }[] = [];
+const report: { id: number; title: string; user: User; calls: ToolCall[]; checks: Check[]; outcome: Outcome }[] = [];
 for (const oracle of cases) {
   const calls = callsFor(oracle);
   let checks: Check[];
+  let compared = true;
   try {
     const results = await Promise.all(calls.map((call) => callTool(tokens[call.user], call)));
     checks =
@@ -179,19 +181,29 @@ for (const oracle of cases) {
         ? compareCrossTenant(oracle, { riverside: results[0], northwind: results[1] }, policies, orgs.Northwind)
         : compareCase(oracle, results.map((r) => r.structuredContent!));
   } catch (error) {
+    compared = false;
     checks = [{ what: "the tool call", expected: "a structured result", got: error instanceof Error ? error.message : String(error), ok: false }];
   }
-  report.push({ id: oracle.id, title: oracle.title, user: oracle.user, calls, checks });
+  report.push({ id: oracle.id, title: oracle.title, user: oracle.user, calls, checks, outcome: outcomeOf(oracle, checks, compared) });
 }
 
-const passed = report.filter((r) => r.checks.every((c) => c.ok)).length;
-const mismatches = report.flatMap((r) => r.checks.filter((c) => !c.ok).map((c) => `Case ${r.id} (${r.user}), ${c.what}: oracle ${c.expected}, server ${c.got}`));
+const linesFor = (outcome: Outcome): string[] =>
+  report.filter((r) => r.outcome === outcome).flatMap((r) => {
+    const wrong = r.checks.filter((c) => !c.ok);
+    if (wrong.length === 0) return [`Case ${r.id} (${r.user}) matched, but the oracle expects it to fail`];
+    return wrong.map((c) => `Case ${r.id} (${r.user}), ${c.what}: oracle ${c.expected}, server ${c.got}`);
+  });
+const mismatches = linesFor("FAIL");
+const expected = linesFor("EXPECTED FAIL");
+const trials = cases.filter((c) => c.expectedToFail).length;
+const totals = `${report.filter((r) => r.outcome === "PASS").length} of ${cases.length - trials} cases match. ${report.filter((r) => r.outcome === "EXPECTED FAIL").length} of ${trials} expected failures caught.`;
 
 for (const r of report) {
-  console.log(`\n${r.checks.every((c) => c.ok) ? "PASS" : "FAIL"}  ${r.id}. ${r.title} (${r.user})`);
+  console.log(`\n${r.outcome}  ${r.id}. ${r.title} (${r.user})`);
   for (const c of r.checks) console.log(`      ${c.ok ? "ok " : "NOT"}  ${c.what}: oracle ${c.expected}, server ${c.got}`);
 }
-console.log(`\n${passed} of ${report.length} cases match.`);
+console.log(`\n${totals}`);
+for (const m of expected) console.log(`EXPECTED MISMATCH  ${m}`);
 for (const m of mismatches) console.log(`MISMATCH  ${m}`);
 
 const cell = (text: string): string => text.replaceAll("|", "\\|").replaceAll("\n", " ");
@@ -202,11 +214,17 @@ writeFileSync(
     "",
     `Written by \`npm run check:oracle\` at ${new Date().toISOString()}, against ${MCP_URL}. Don't edit it by hand: run the script again.`,
     "",
-    `**${passed} of ${report.length} cases match.**`,
+    `**${totals}**`,
     "",
     "## Mismatches",
     "",
     ...(mismatches.length ? mismatches.map((m) => `- ${m}`) : ["None."]),
+    "",
+    "## Expected mismatches",
+    "",
+    "These cases are wrong on purpose, to prove the comparison catches a wrong answer.",
+    "",
+    ...(expected.length ? expected.map((m) => `- ${m}`) : ["None."]),
     "",
     "## Every value compared",
     "",

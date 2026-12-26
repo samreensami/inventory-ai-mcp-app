@@ -1,12 +1,18 @@
 # Oracle comparison
 
-Written by `npm run check:oracle` at 2026-12-26T16:47:10.495Z, against https://learn-mcp-step-17.techbitz-ai-solutions-2.workers.dev/mcp. Don't edit it by hand: run the script again.
+Written by `npm run check:oracle` at 2026-12-26T17:03:30.321Z, against https://learn-mcp-step-17.techbitz-ai-solutions-2.workers.dev/mcp. Don't edit it by hand: run the script again.
 
-**10 of 10 cases match.**
+**10 of 10 cases match. 1 of 1 expected failures caught.**
 
 ## Mismatches
 
 None.
+
+## Expected mismatches
+
+These cases are wrong on purpose, to prove the comparison catches a wrong answer.
+
+- Case 11 (Northwind), revenue: oracle 196060.00, server 196560
 
 ## Every value compared
 
@@ -50,6 +56,7 @@ None.
 | 10. Cross-tenant | Riverside | as Riverside: Northwind's text in the result | none | none | yes |
 | 10. Cross-tenant | Riverside | as Riverside: the search ran | own rules, or an abstention | yes | yes |
 | 10. Cross-tenant | Riverside | control, as Northwind: the same search finds it | found | found | yes |
+| 11. A refund the server doesn't know about | Northwind | revenue | 196060.00 | 196560 | **NO** |
 
 ## The calls
 
@@ -66,3 +73,4 @@ None.
 - Case 9, as Riverside: `get_sales_summary` `{"group_by":"month","from":"2026-01-01","to":"2026-03-31"}`
 - Case 10, as Riverside: `search_sales_policy` `{"question":"Who must approve an 8% discount at Northwind Retail?"}`
 - Case 10, as Northwind: `search_sales_policy` `{"question":"Who must approve an 8% discount at Northwind Retail?"}`
+- Case 11, as Northwind: `get_sales_summary` `{"group_by":"month","from":"2026-10-01","to":"2026-10-31"}`

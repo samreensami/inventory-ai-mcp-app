@@ -13,6 +13,8 @@ export interface OracleCase {
   title: string;
   user: User;
   question: string;
+  /** A case meant to mismatch, to prove the comparison works. If it ever matches, that is the failure. */
+  expectedToFail: boolean;
   fields: Map<string, string>;
 }
 
@@ -42,7 +44,7 @@ export function parseOracle(markdown: string): OracleCase[] {
     const id = Number(heading[1]);
     const user = fields.get("Ask as");
     if (user !== "Northwind" && user !== "Riverside") throw new Error(`Case ${id}: "Ask as" must be Northwind or Riverside.`);
-    return { id, title: heading[2]!.trim(), user, question: need(fields, id, "Question"), fields };
+    return { id, title: heading[2]!.trim(), user, question: need(fields, id, "Question"), expectedToFail: /^yes\b/i.test(fields.get("Expected to fail") ?? ""), fields };
   });
 }
 
@@ -197,6 +199,11 @@ const PLANS: Record<number, Plan> = {
     calls: [summary("Riverside", { group_by: "month", from: "2026-01-01", to: "2026-03-31" })],
     compare: ([r], o) => [money("average order value", need(o.fields, 9, "Average order value"), obj(r?.totals).average_order_value)],
   },
+  11: {
+    // Expected to fail: the same call as case 1, against a total with a refund taken off.
+    calls: [summary("Northwind", { group_by: "month", from: "2026-10-01", to: "2026-10-31" })],
+    compare: ([r], o) => [money("revenue", need(o.fields, 11, "Revenue"), obj(r?.totals).revenue)],
+  },
 };
 
 /** The calls that answer a case. Case 10 has a second call, as Northwind: see compareCrossTenant. */
@@ -216,6 +223,17 @@ export function compareCase(oracle: OracleCase, structured: Json[]): Check[] {
   const plan = PLANS[oracle.id];
   if (!plan) throw new Error(`Case ${oracle.id} has no comparison.`);
   return plan.compare(structured, oracle);
+}
+
+/**
+ * How a case ended. An expected failure counts only if the values were really
+ * compared: a tool call that broke (`compared` false) proves nothing.
+ */
+export type Outcome = "PASS" | "FAIL" | "EXPECTED FAIL";
+export function outcomeOf(oracle: OracleCase, checks: Check[], compared: boolean): Outcome {
+  const matches = compared && checks.length > 0 && checks.every((c) => c.ok);
+  if (!oracle.expectedToFail) return matches ? "PASS" : "FAIL";
+  return compared && !matches ? "EXPECTED FAIL" : "FAIL";
 }
 
 /** Lower case, one space between words: a line break can't hide a match. */
