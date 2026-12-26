@@ -24,6 +24,7 @@
     "embed": "node scripts/embed.ts",
     "eval:retrieval": "node scripts/eval-retrieval.ts",
     "evals": "node scripts/evals.ts",
+    "check:oracle": "node scripts/check-oracle.ts",
     "explain:search": "node scripts/explain-search.ts"
   },
   "dependencies": {
