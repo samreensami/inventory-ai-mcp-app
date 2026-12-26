@@ -23,3 +23,7 @@ Route: FDE Hackathon
 - Put the two new company IDs in `verification/oracle.md` ("Where I got the answers"): `npm run check:oracle` refuses any other company, and the file still has step 17's.
 - Connect the new `/mcp` URL in Claude and ChatGPT.
 - Decide in `plan.md` how staging and production get separate Neon databases, with Neon at 10 of 10 branches.
+
+### Tests
+
+- After the copy: `npm run typecheck` and the architecture check (18 rules) pass, and all 896 tests pass (49 files) in one local run.
