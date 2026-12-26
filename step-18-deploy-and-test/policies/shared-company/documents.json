@@ -1,0 +1,5 @@
+[
+  { "file": "discounts.md", "document_id": "discounts", "counts": true },
+  { "file": "returns.md", "document_id": "returns", "counts": true },
+  { "file": "credit-terms.md", "document_id": "credit-terms", "counts": true }
+]

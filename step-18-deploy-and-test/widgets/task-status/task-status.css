@@ -1,0 +1,67 @@
+.task {
+  font-family: var(--sr-font);
+  color: var(--sr-text);
+  background: var(--sr-bg);
+  font-size: var(--sr-text-md);
+  padding: 12px;
+}
+
+.task-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.task-muted {
+  color: var(--sr-text-muted);
+  font-size: var(--sr-text-sm);
+}
+
+.task-bar {
+  height: 6px;
+  margin: 10px 0;
+  border-radius: var(--sr-radius);
+  background: var(--sr-bg-muted);
+  overflow: hidden;
+}
+
+/* An indeterminate bar: the number of pages isn't known until the last one. */
+.task-bar-fill {
+  height: 100%;
+  width: 35%;
+  background: var(--sr-accent);
+  animation: task-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes task-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-bar-fill { animation: none; width: 100%; opacity: 0.4; }
+}
+
+.task-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.task-total {
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+  padding: 8px;
+}
+
+.task-total strong {
+  display: block;
+  font-size: 18px;
+}
+
+.task-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
