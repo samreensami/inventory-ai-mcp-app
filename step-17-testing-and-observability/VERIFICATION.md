@@ -27,6 +27,10 @@
 | The first architecture run failed on two lines of existing code | 1 | One is now a named exception (the import savepoint); for the other, I narrowed the search. No server code changed |
 | Case 11, October sales after a 500.00 refund: oracle 196060.00, server 196560 | 4 | Expected. I added it because all ten cases passed the first time, to show the comparison catches a wrong total |
 
+## Known issue, not fixed
+
+**A false alarm in the logs.** Every time the server closes a database connection normally, it logs `database_connection_dropped` at level `error` (`src/db/client.ts:64`). The tool calls themselves work, and no answer is affected. The risk is that a real dropped connection would be hidden among these lines. I found it in the live logs in instruction 7 and left it as it is. Fixing it changes server code, so it needs a new deploy, and levels 1 to 4 must run again.
+
 ## What this does not prove
 
 - **Refunds.** The server can't record them, so every sales figure is before refunds.

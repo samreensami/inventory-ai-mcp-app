@@ -2,6 +2,7 @@
 
 Live server: https://learn-mcp-step-17.techbitz-ai-solutions-2.workers.dev/mcp
 Route: FDE Hackathon
+Hours: total about 16
 
 ## My decisions
 
@@ -20,7 +21,7 @@ Route: FDE Hackathon
 - Done 2026-12-24: I created the two production secrets in a git-ignored file, and Claude deployed with it (`npx cf deploy --secrets-file`), because the Worker didn't exist yet. Checked live without signing in: `/mcp` answers 401 with no token and with a fake one, five closed organization endpoints answer 404, the sign-in page and the signing keys (read from D1) load, and step 16 still answers.
 - Done 2026-12-24: I signed up with two emails. Northwind Retail (the first, in Claude) is on the enterprise tier with its own database, and Riverside Supplies (the second, in ChatGPT) is on the shared tier. I approved the setup, and Claude ran `tenant:register` and `db:seed` and renamed the first company to "Northwind Retail" in D1. Each company has 140 sample orders (279 items, 2,415,160.00 in total), counted in its own database, and none in the other's.
 - Done 2026-12-24: search data loaded with `npm run embed`, for each company in its own database: 13 policy rules and 10 product descriptions, embedded with `bge-m3`. Northwind's old 2025 discount email was skipped, as `documents.json` says. It reuses my step 8 Workers AI token (first Cloudflare account, git-ignored file); the model is the same in both accounts. `npm run eval:retrieval`: the right rule in the top three for 10 of 10 questions, and 2 of 2 off-topic questions refused.
-- Done 2026-12-24: live isolation check with one question, "how much discount can I give a customer without asking my manager?". Claude (Northwind) said up to 5%, and ChatGPT (Riverside) said up to 10% (`claude-discount.png`, `chatgpt-discount.png`). Both are right for their own company and cite the right lines, and the audit log shows one `search_sales_policy` call under each company.
+- Done 2026-12-24: live isolation check with one question, "how much discount can I give a customer without asking my manager?". Claude (Northwind) said up to 5%, and ChatGPT (Riverside) said up to 10% (`claude-discount.png`, `chatgpt.png`). Both are right for their own company and cite the right lines, and the audit log shows one `search_sales_policy` call under each company.
 - Seen in that check, for the evals: search returns the three closest rules. For Northwind the rule on who approves 5% to 10% (discounts, line 5) wasn't among them. Claude said it hadn't found it instead of guessing.
 - Done 2026-12-24: connected the new `/mcp` URL in Claude (Northwind Retail) and ChatGPT (Riverside Supplies). Asked for all-time sales, both answered 140 orders and PKR 2,415,160 (`claude-live.png`, `chatgpt-live.png`). Step 16 has the same company name and sample data, so the answer alone can't show which server replied. The audit log does: each call is recorded under step 17's own company, Northwind's in its dedicated database and Riverside's in the shared one.
 
@@ -39,7 +40,7 @@ Route: FDE Hackathon
 - **The tests can fail.** Ten bugs were planted in the server for a moment (for example: a queue message dropped during an outage, a used confirmation kept only in memory, the first caller's company reused for everyone). The new tests caught all ten, and the code was put back.
 - **No server code changed**, because the new tests found no bug.
 - **Known limit, by design:** a webhook that fails is not sent again. The event stays in `list_recent_events`.
-- **Not covered here:** how the widgets look in a real browser (instruction 8), and whether a model picks the right tool (the evals, instruction 4).
+- **Not covered by these tests:** how the widgets look in a real browser (checked in instruction 8), and whether a model picks the right tool (checked by the evals, instruction 4).
 
 ### Evals (instruction 4, 2026-12-24)
 
@@ -110,5 +111,23 @@ FAIL  [1d] Only src/db/client.ts and src/db/tenant.ts import the database driver
 
 - **The trace I looked at:** `cd4907b950e393e102d15b383e43cdb4`, `search_sales_policy` from Claude, 4,479 ms in all. Workers AI took 305 ms. Most of the rest was waiting for the database: each query took about 230 to 280 ms.
 - **Why Claude's calls are slower:** Claude's request ran in Cloudflare's IAD location (Washington) and ChatGPT's in SIN (Singapore), where a query took 6 to 38 ms. The two clients were also signed in to different companies with different databases, so this is one likely cause, not a proof.
-- **Found: a false alarm.** Every database connection logs `database_connection_dropped` at level `error` when we close it ourselves. The calls all worked. Real drops would be hidden among these lines. Not fixed yet.
+- **Found: a false alarm.** Every database connection logs `database_connection_dropped` at level `error` when we close it ourselves. The calls all worked. Real drops would be hidden among these lines. Not fixed; it is a known issue in `VERIFICATION.md`.
 - **Not a problem:** seven requests of 78 to 208 seconds, marked `canceled`. They are Claude's `subscriptions/listen` calls, which stay open to wait for changes. They make the 95th percentile of all requests look bad, so measure tool calls with `durationMs` on the `audit` lines.
+
+### Verification at four levels (instruction 8, 2026-12-26)
+
+The evidence is in `VERIFICATION.md`. No server code changed.
+
+- **My two design calls:** the browser built into the Claude app as the driver, and ten oracle cases with money exact to the cent. I worked out the sales answers with my own SQL on Neon, and case 10 by reading the two policy files (`verification/oracle.md`).
+- **The comparison:** `npm run check:oracle` calls the deployed tools over MCP as my two test users and compares each result with the oracle. I sign in myself, once for each user, and it asks for `sales:read` only. All 10 cases match (`verification/oracle-results.md`).
+- **A case that should fail:** since everything passed the first time, I added case 11, October sales after a 500.00 refund. The oracle says 196060.00 and the server says 196560, because it can't record refunds. The comparison caught it.
+- **New tests:** 11 tests in `test/oracle.test.ts` give the comparison wrong answers and check that it says so. CI now runs 896 tests in 49 files.
+- **The browser check:** I typed nine oracle questions on claude.ai, and Claude read the pages and took the screenshots, because the app doesn't let it click or type there. No answer showed a wrong figure (`verification/browser/results.md`).
+- **Found: the month chart prints no amount for each month.** I accepted it for now, with no code change.
+- **Found: in a long chat, Claude can answer from an earlier result** without calling a tool. It did that for case 6, so I asked it again in a new chat.
+- **Limit:** both companies have the same sample sales, so only case 10 could show a leak at this level. The cross-tenant tests cover sales data.
+## Reflection
+
+- **What I learned:** Tests check the code, but only evals show whether the model picks the right tool, and only my own oracle shows the numbers are right. I worked out ten business answers with my own SQL in Neon, and the server matched all ten; a refund case I added on purpose was caught, which proved the check works.
+- **What was hard and how I got past it:** A Windows crash zeroed Git's branch files and GitHub Desktop showed 2,266 changed files; I stopped, diagnosed it read-only and repaired only the three damaged files, so no work was lost. Running 60 eval prompts by hand was slow, and Claude missed one ("Do we have a dal that cooks quickly?"), which I recorded honestly instead of hiding it.
+- **What I will learn next on my own:** Running the evals automatically through the Claude API in CI, and fixing the month chart and the database_connection_dropped false alarm in a later step.
