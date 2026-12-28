@@ -13,9 +13,9 @@
 //      product description.
 //
 // Which database: --env-file, as for the other scripts. .dev.vars (your shared
-// dev branch) by default; .dev.vars.step-18 for production; Northwind's
-// policies go only to Northwind's own files (.dev.vars.tenant-northwind or
-// .dev.vars.tenant-northwind-dev). It prints counts only: never a URL, a
+// dev branch) by default; .dev.vars.step-18-staging for staging; .dev.vars.step-18
+// for production. Northwind's policies go only to Northwind's own files
+// (.dev.vars.tenant-northwind, or the same with -staging or -dev). It prints counts only: never a URL, a
 // token or a password.
 //
 // Run it again whenever a policy changes, or the model changes: every
@@ -41,9 +41,9 @@ if (org === "demo-company") fail("That is the demo company; pass a real company'
 if (!slug) fail("Pass the policy folder: --policies shared-company or --policies northwind.");
 
 // A company's policies go to the database its data lives in, and only there.
-const tenantFile = /^\.dev\.vars\.tenant-([a-z0-9]+)(-dev)?$/.exec(envFile)?.[1];
+const tenantFile = /^\.dev\.vars\.tenant-([a-z0-9]+)(-dev|-staging)?$/.exec(envFile)?.[1];
 if (tenantFile ? tenantFile !== slug : slug === "northwind") {
-  fail(`--policies ${slug} doesn't belong in ${envFile}. Northwind's go to .dev.vars.tenant-northwind[-dev]; the shared company's to .dev.vars or .dev.vars.step-18.`);
+  fail(`--policies ${slug} doesn't belong in ${envFile}. Northwind's go to .dev.vars.tenant-northwind[-staging|-dev]; the shared company's to .dev.vars or .dev.vars.step-18[-staging].`);
 }
 
 const connectorUrl = readEnvFile(envFile).CONNECTOR_DATABASE_URL;

@@ -145,7 +145,7 @@ GRANT INSERT (org_id) ON tenants TO stockroom_connector;  -- org_id ONLY: the de
 **Making a company enterprise** is a deliberate, owner-run step:
 
 ```powershell
-npm run tenant:register -- --org <company id> --tier enterprise --binding HYPERDRIVE_TENANT_NORTHWIND
+npm run tenant:register -- --env <environment> --org <company id> --tier enterprise --binding HYPERDRIVE_TENANT_NORTHWIND
 ```
 
 The script refuses to:
@@ -159,7 +159,7 @@ It never moves data. Migrating an existing shared company's rows into a silo is 
 
 **Migrations across every tenant database.**
 
-- **New script:** `npm run db:migrate:all`. It runs the existing runner (`scripts/migration-runner.ts`) against `.dev.vars.step-18` first (the shared database), then against every `.dev.vars.tenant-*` file.
+- **New script:** `npm run db:migrate:all`. It runs the existing runner (`scripts/migration-runner.ts`) against one environment's shared database first, then each of its company databases. Step 18 made the environment a required word: `--env dev`, `--env staging` or `--env production`.
 - **Output:** it prints only the file name and "applied/skipped" counts for each database, never a host or a URL.
 - **On error:** it stops at the first failure and says which databases are already done.
 - **Tests:** they run the same runner against both test databases.
@@ -278,7 +278,7 @@ Every script read only the file it was given. No connection string, password or 
 
 ### Still to do, in order
 
-1. **Optional: local dev for Northwind.** In the Northwind project, create a `dev` branch and put its owner string in `.dev.vars.tenant-northwind-dev`. Then run `npm run db:migrate:all -- --dev`, followed by:
+1. **Optional: local dev for Northwind.** In the Northwind project, create a `dev` branch and put its owner string in `.dev.vars.tenant-northwind-dev`. Then run `npm run db:migrate:all -- --env dev`, followed by:
 
    ```powershell
    npm run db:connector-password -- --env-file .dev.vars.tenant-northwind-dev --local-binding HYPERDRIVE_TENANT_NORTHWIND
@@ -288,23 +288,24 @@ Every script read only the file it was given. No connection string, password or 
 2. **Create the Northwind Retail company** on the deployed server: sign up as Northwind's first user, which creates the company in D1 on the shared tier. Then rename it to "Northwind Retail". Get its ID:
 
    ```powershell
-   npx cf d1 raw b39346cb-8be2-475a-a22d-256c534ac54e --sql "SELECT id, name FROM organization"   (learn-mcp-step-18-auth, remote)
+   npx cf d1 raw <authDb id, from environments.ts> --sql "SELECT id, name FROM organization"
    ```
 3. **Register its tier,** before it has any data:
 
    ```powershell
-   npm run tenant:register -- --org <id> --tier enterprise --binding HYPERDRIVE_TENANT_NORTHWIND
+   npm run tenant:register -- --env <environment> --org <id> --tier enterprise --binding HYPERDRIVE_TENANT_NORTHWIND
    ```
 4. **Seed its demo sales into its own database:**
 
    ```powershell
-   npm run db:seed -- --org <id> --env-file .dev.vars.tenant-northwind
+   npm run db:seed -- --org <id> --env-file .dev.vars.tenant-northwind            (production)
+   npm run db:seed -- --org <id> --env-file .dev.vars.tenant-northwind-staging    (staging)
    ```
 
 5. **To let someone accept an invitation** (section 11): confirm out of band that they own the address, then mark it verified. Type the address yourself, in single quotes.
 
    ```powershell
-   npx cf d1 raw b39346cb-8be2-475a-a22d-256c534ac54e --sql "UPDATE \"user\" SET \"emailVerified\" = 1 WHERE email = 'person@example.com'"
+   npx cf d1 raw <authDb id, from environments.ts> --sql "UPDATE \"user\" SET \"emailVerified\" = 1 WHERE email = 'person@example.com'"
    ```
 
 ### What you do afterwards

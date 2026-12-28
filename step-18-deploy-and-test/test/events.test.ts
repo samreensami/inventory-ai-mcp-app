@@ -2,12 +2,12 @@ import { createExecutionContext, createMessageBatch, getQueueResult } from "clou
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fanOut } from "../src/events/consumer";
-import { EVENT_QUEUE, type EventMessage } from "../src/events/message";
+import { type EventMessage } from "../src/events/message";
 import { eventMessages } from "../src/events/publish";
 import { checkWebhookUrl, deliverWebhook, isPrivateAddress, newWebhookSecret, signWebhook } from "../src/events/webhook";
 import worker from "../src/index";
 import { ownerOf, userStateFor } from "../src/state/client";
-import { type TestUser, addMember, callTool, createUser, removeMember, tokenFor, callConfirmed } from "./helpers";
+import { IMPORT_QUEUE, type TestUser, addMember, callTool, createUser, removeMember, tokenFor, callConfirmed } from "./helpers";
 import { ownerSql } from "./owner-db";
 import { seedFixture } from "./sales-fixture";
 
@@ -183,7 +183,7 @@ describe("delivery", () => {
       envelope: { orgId: beta.orgId, userId: beta.userId, requestId: crypto.randomUUID() },
       eventId: alphaEvent.event_id,
     };
-    const batch = createMessageBatch<EventMessage>(EVENT_QUEUE, [{ id: "forged", timestamp: new Date(), attempts: 1, body: forged }]);
+    const batch = createMessageBatch<EventMessage>(IMPORT_QUEUE, [{ id: "forged", timestamp: new Date(), attempts: 1, body: forged }]);
     await worker.queue(batch as MessageBatch);
     const result = await getQueueResult(batch as MessageBatch, createExecutionContext());
     expect(result.explicitAcks).toContain("forged");
@@ -287,15 +287,18 @@ describe("delivery", () => {
   });
 
   it("a webhook belongs to the person, not the app: it runs until they unsubscribe, from any app of theirs (S7)", async () => {
-    const owner = ownerOf(beta);
+    // A company of their own: beta's earlier orders are still in the queue, and one
+    // delivered during this test would be a second, real call to the webhook.
+    const person = await createUser("Events webhook owner");
+    const owner = ownerOf(person);
     await userStateFor(owner).subscribeEvents(owner, ["order.created"], "https://hooks.example.org/x", newWebhookSecret());
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
     const publicDns = async () => ["93.184.216.34"];
     // No app or token is involved in a delivery, so disconnecting one changes nothing.
-    expect(await fanOut(beta.orgId, syntheticEvent(), publicDns)).toMatchObject({ delivered: 1 });
+    expect(await fanOut(person.orgId, syntheticEvent(), publicDns)).toMatchObject({ delivered: 1 });
     expect(spy).toHaveBeenCalledTimes(1);
-    expect((await callTool(betaToken, "unsubscribe_from_events")).result?.isError).toBeFalsy();
-    await fanOut(beta.orgId, syntheticEvent(), publicDns);
+    expect((await callTool(await tokenFor(person), "unsubscribe_from_events")).result?.isError).toBeFalsy();
+    await fanOut(person.orgId, syntheticEvent(), publicDns);
     expect(spy).toHaveBeenCalledTimes(1);
   });
 

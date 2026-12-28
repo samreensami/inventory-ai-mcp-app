@@ -5,9 +5,6 @@ import { optionalTraceRef } from "../trace";
 // tenant envelope) and the approval event. Both are checked with Zod when
 // they arrive, because a Workflow run can start or resume days later.
 
-/** The Workflow's stable name (cloudflare.config.ts). The step number keeps it apart from other steps' Workflows. */
-export const REPORT_WORKFLOW = "learn-mcp-step-18-sales-report";
-
 /** The event approve_report sends and the publish step waits for. */
 export const APPROVAL_EVENT = "report-approval";
 

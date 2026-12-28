@@ -20,8 +20,17 @@ describe("reading the oracle", () => {
     const cases = parseOracle(lf(oracleFile));
     expect(cases.length).toBeGreaterThanOrEqual(10);
     for (const c of cases) expect(callsFor(c)[0]!.user).toBe(c.user);
-    const orgs = orgIds(oracleFile);
-    expect(orgs.Northwind).not.toBe(orgs.Riverside);
+  });
+
+  it("takes each server's own company IDs, and refuses one that isn't filled in", () => {
+    const table = "| Server | Northwind | Riverside |\n| --- | --- | --- |\n| staging | `stagingN` | `stagingR` |\n| production | `prodN` | not created yet |\n";
+    expect(orgIds(table, "staging")).toEqual({ Northwind: "stagingN", Riverside: "stagingR" });
+    expect(() => orgIds(table, "production")).toThrow("Riverside's company ID on production");
+    expect(() => orgIds("", "staging")).toThrow("Northwind's company ID on staging");
+  });
+
+  it("the real file has a row for each server", () => {
+    for (const server of ["staging", "production"]) expect(lf(oracleFile)).toMatch(new RegExp(`^\\| ${server} \\|`, "m"));
   });
 
   it("refuses a TODO, a missing answer and an amount without cents", () => {

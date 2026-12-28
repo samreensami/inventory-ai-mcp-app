@@ -12,6 +12,9 @@ import { listMemberships } from "../src/auth/memberships";
 export const BASE_URL = "http://localhost:8787";
 export const MCP_URL = `${BASE_URL}/mcp`;
 
+/** The queues this Worker was told about. Events travel on the same two (src/events/message.ts). */
+export const { IMPORT_QUEUE, IMPORT_DLQ } = env;
+
 export interface TestUser {
   userId: string;
   email: string;

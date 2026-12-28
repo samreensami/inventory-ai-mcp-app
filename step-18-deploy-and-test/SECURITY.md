@@ -317,7 +317,7 @@ Rotate at once if a secret was ever committed, pasted into a chat or shown on a 
 3. Deploy again. A running Worker remembers the old public keys for 5 minutes, so without this an old access token works that much longer.
 4. If a token may have been stolen too, also delete the rows in `oauthRefreshToken`, so every app has to connect again.
 
-**The connector's password** is shared, because steps 11 to 18 use one Neon branch. `npm run db:connector-password -- --env-file .dev.vars.step-18` changes it for all of them at once. Each step's Hyperdrive config then fails until it is updated with `npm run hyperdrive:create -- --update <id>`. While earlier steps are being graded, do this only if the password has leaked. Northwind's database has its own password and its own file.
+**Production's connector password** is shared, because steps 11 to 18 use one Neon branch. Staging has its own databases and passwords. `npm run db:connector-password -- --env-file .dev.vars.step-18` changes it for all of them at once. Each step's Hyperdrive config then fails until it is updated with `npm run hyperdrive:create -- --env <environment> --update`. While earlier steps are being graded, do this only if the password has leaked. Northwind's database has its own password and its own file.
 
 ## 12. Every risk, its fix and its proof
 

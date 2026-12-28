@@ -16,14 +16,23 @@ Route: FDE Hackathon
 - **Env files:** copied by a script that printed no values. `.dev.vars` has a freshly generated `BETTER_AUTH_SECRET` and `CONFIRMATION_KEY`; the others hold the same values as step 17. All are git-ignored.
 - **Compatibility date:** `2026-12-22`, not today's date, because the pinned Workers runtime (`workerd` 1.20261208.1) supports dates only up to then.
 
+### Plan and environments (instructions 2 and 3, 2026-12-28)
+
+- **I approved `plan.md`** with its four recommendations: two new Neon projects for staging, production keeps the shared Neon branches, no custom domain yet, and evals by hand.
+- **One table, `environments.ts`,** holds every name and ID that differs between staging and production. `cloudflare.config.ts` is now a function of the mode and reads it. An unknown mode stops the build, and so does a staging resource with no ID yet.
+- **Fixed before it could happen:** the queue names were written in the code, so staging would have retried every import and event message without handling it. The Worker now reads its queue names from its own config.
+- **No default environment in the scripts.** `check:oracle`, `evals`, `db:migrate:all`, `tenant:register`, `hyperdrive:create` and `auth:migrate` need `--env`. Plain `npm run deploy` stops and asks where, because `cf` would take it as production.
+- **Dry runs, nothing deployed:** the production build has the right names and IDs. The staging build was tried with stand-in IDs, and held none of production's names or IDs.
+
 ### Still to do by hand
 
-- Create the two production secrets in a git-ignored file, then approve the first deploy.
-- Sign up with my two test emails and create the two companies, then approve registering Northwind's tier and loading the sample data and search data.
-- Put the two new company IDs in `verification/oracle.md` ("Where I got the answers"): `npm run check:oracle` refuses any other company, and the file still has step 17's.
-- Connect the new `/mcp` URL in Claude and ChatGPT.
-- Decide in `plan.md` how staging and production get separate Neon databases, with Neon at 10 of 10 branches.
+- Create two Neon projects in Singapore, `stockroom-staging` and `stockroom-staging-northwind`, and put their owner strings (direct host) in `.dev.vars.step-18-staging` and `.dev.vars.tenant-northwind-staging`.
+- Run the password and Hyperdrive commands for both, then create the two secrets for each environment (`.dev.vars.example` says how).
+- In each environment: sign up with my two test emails, then approve registering Northwind's tier and loading the sample and search data.
+- Put each environment's two company IDs in the "Company IDs" table in `verification/oracle.md`.
+- Connect the `/mcp` URLs in Claude and ChatGPT.
 
 ### Tests
 
 - After the copy: `npm run typecheck` and the architecture check (18 rules) pass, and all 896 tests pass (49 files) in one local run.
+- After the environments (instruction 3): the typecheck and the architecture check pass. The full local run passed 903 of 904 tests (50 files). The one failure was a race in an old test (`test/events.test.ts`, S7): it shared a company with earlier tests, and one of their real queued events arrived while it was counting webhook calls. It now has its own company, and that file passes. The full suite has not been run again on my computer since; CI runs it on the push.

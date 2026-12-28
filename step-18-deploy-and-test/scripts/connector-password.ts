@@ -1,5 +1,6 @@
 // npm run db:connector-password                                 -> your dev branch (.dev.vars)
-// npm run db:connector-password -- --env-file .dev.vars.step-18  -> the production branch
+// npm run db:connector-password -- --env-file .dev.vars.step-18-staging  -> staging's shared database
+//   Not for production: steps 11 to 18 share that password, so a new one breaks them all.
 //
 // Gives stockroom_connector (created by migration 0005) a new random password
 // on the branch named by DATABASE_URL in the env file, and saves it, never
@@ -8,7 +9,7 @@
 //   CONNECTOR_DATABASE_URL  the branch's connection string as the connector:
 //                           same host and database as DATABASE_URL, but the
 //                           connector's name and password. create-hyperdrive
-//                           reads it from .dev.vars.step-18.
+//                           reads it from there.
 //   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE (with --local-dev)
 //                           the same string, under the name `cf dev`
 //                           reads for the HYPERDRIVE binding, so local runs
@@ -22,7 +23,7 @@
 //
 // Roles and passwords belong to each Neon branch, so run it once per branch.
 // Running it again replaces the password (update Hyperdrive afterwards with
-// `npm run hyperdrive:create -- --update <id>`).
+// `npm run hyperdrive:create -- --env <environment> --update`).
 import { randomInt } from "node:crypto";
 import pg from "pg";
 import { flag, readEnvFile, setEnvValues } from "./env-file.ts";

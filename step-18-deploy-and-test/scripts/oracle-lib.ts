@@ -54,14 +54,15 @@ function need(fields: Map<string, string>, id: number, name: string): string {
   return value;
 }
 
-/** Each company's ID, from the oracle's "Where I got the answers": Northwind (org `...`). */
-export function orgIds(markdown: string): Record<User, string> {
-  const find = (user: User): string => {
-    const id = new RegExp(`${user} \\(org \`([A-Za-z0-9]+)\``).exec(markdown)?.[1];
-    if (!id) throw new Error(`oracle.md doesn't name ${user}'s org ID.`);
-    return id;
+/** Each test company's ID on one server, from the oracle's "Company IDs" table. */
+export function orgIds(markdown: string, environment: "staging" | "production"): Record<User, string> {
+  const row = new RegExp(`^\\| ${environment} \\| *([^|]*?) *\\| *([^|]*?) *\\|`, "m").exec(markdown);
+  const id = (user: User, cell: string | undefined): string => {
+    const found = /^`([A-Za-z0-9]+)`$/.exec(cell ?? "")?.[1];
+    if (!found) throw new Error(`oracle.md doesn't give ${user}'s company ID on ${environment}. Fill in the "Company IDs" table.`);
+    return found;
   };
-  return { Northwind: find("Northwind"), Riverside: find("Riverside") };
+  return { Northwind: id("Northwind", row?.[1]), Riverside: id("Riverside", row?.[2]) };
 }
 
 // --- Reading and comparing values ------------------------------------------

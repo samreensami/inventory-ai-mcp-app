@@ -26,11 +26,19 @@ DATABASE_URL="postgresql://replace-me:replace-me@your-branch-pooler.region.aws.n
 # CONNECTOR_DATABASE_URL="..."
 # CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="..."
 
-# Production (the step-11 branch) goes in its own git-ignored file,
-# .dev.vars.step-18, with the same DATABASE_URL name but Neon's DIRECT host
-# (no -pooler): `npm run db:migrate -- --env-file .dev.vars.step-18`, then
-# `npm run db:connector-password -- --env-file .dev.vars.step-18`, then
-# `npm run hyperdrive:create`, all three in your own terminal.
+# Each deployed environment's databases go in their own git-ignored files, with
+# the same DATABASE_URL name (the owner) but Neon's DIRECT host (no -pooler):
+#   staging:     .dev.vars.step-18-staging  and  .dev.vars.tenant-northwind-staging
+#   production:  .dev.vars.step-18          and  .dev.vars.tenant-northwind
+# To set up staging, for each of its two files, in your own terminal:
+#   npm run db:migrate -- --env-file <file>
+#   npm run db:connector-password -- --env-file <file>
+#   npm run hyperdrive:create -- --env staging      (add --tenant northwind for Northwind's)
+# Never give production's databases a new password: earlier live steps share it.
+
+# The deployed Worker's own two secrets go in .dev.vars.deploy-staging and
+# .dev.vars.deploy-production, for the first deploy of each:
+#   npm run deploy:staging -- --secrets-file .dev.vars.deploy-staging
 
 # Embeddings from your machine (npm run embed, npm run eval:retrieval) go in
 # their OWN git-ignored file, .dev.vars.embeddings, never here:

@@ -1,4 +1,4 @@
-// npm run evals [-- --choice | --connector]
+// npm run evals -- --env staging | production [--choice | --connector]
 //
 // Runs evals/prompts.json against the Claude API. IT COSTS MONEY (API credits).
 // With no credits, follow evals/CHECKLIST.md by hand instead.
@@ -18,10 +18,11 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { readEnvFile } from "./env-file.ts";
+import { deployedEnvironment } from "./environment.ts";
 import { type Call, type EvalCase, type Grade, type ListedTool, MODEL, answerHas, choiceRequest, connectorRequest, evalSetSchema, gradeCalls } from "./evals-lib.ts";
 
 const FILE = ".dev.vars.evals";
-const MCP_URL = "https://learn-mcp-step-18.techbitz-ai-solutions-2.workers.dev/mcp";
+const MCP_URL = `${deployedEnvironment(process.argv).url}/mcp`;
 const PROTOCOL_VERSION = "2026-07-28";
 const EVALS = join(import.meta.dirname, "..", "evals");
 

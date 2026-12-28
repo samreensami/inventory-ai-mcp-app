@@ -4,13 +4,13 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ERROR_TYPES, OUTCOMES } from "../src/audit/call";
 import { describeSql } from "../src/db/tenant";
 import { parseImportCsv } from "../src/imports/csv";
-import { IMPORT_QUEUE, type ImportMessage, importMessageSchema } from "../src/imports/message";
+import { type ImportMessage, importMessageSchema } from "../src/imports/message";
 import worker from "../src/index";
 import { logLine } from "../src/log";
 import { reportParamsSchema } from "../src/reports/message";
 import { currentTrace, inSpan } from "../src/trace";
 import { databaseDown, replaceBinding } from "./failures/outages";
-import { type TestUser, callConfirmed, callTool, createUser, postTool, tokenFor } from "./helpers";
+import { IMPORT_QUEUE, type TestUser, callConfirmed, callTool, createUser, postTool, tokenFor } from "./helpers";
 import { seedFixture } from "./sales-fixture";
 
 // Step 17, instruction 5: the logs and spans you will need when something

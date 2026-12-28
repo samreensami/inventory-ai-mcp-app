@@ -2,8 +2,9 @@
 //
 // Copies the demo company's sample sales (loaded by the migrations under
 // org_id 'demo-company') into YOUR company, so your signed-in account sees
-// data. Find your company's ID in this step's D1 auth database:
-//   npx cf d1 raw b39346cb-8be2-475a-a22d-256c534ac54e --sql "SELECT id, name FROM organization"   (learn-mcp-step-18-auth, remote)
+// data. Find your company's ID in that environment's D1 sign-in database
+// (authDb in environments.ts):
+//   npx cf d1 raw <authDb id> --sql "SELECT id, name FROM organization"
 //
 // It copies by business identifiers (email, product name, order number),
 // because the numeric IDs are new in each company. It runs in one

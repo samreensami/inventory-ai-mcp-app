@@ -1,6 +1,6 @@
-// npm run tenant:register -- --org <company id> --tier enterprise --binding HYPERDRIVE_TENANT_NORTHWIND
-// npm run tenant:register -- --org <company id> --tier shared
-//   [--env-file .dev.vars.step-18]   the SHARED database to write to (default; use .dev.vars for your dev branch)
+// npm run tenant:register -- --env staging --org <company id> --tier enterprise --binding HYPERDRIVE_TENANT_NORTHWIND
+// npm run tenant:register -- --env staging --org <company id> --tier shared
+//   --env dev | staging | production   whose SHARED database to write to
 //
 // Sets which database holds one company's data, in the tenants table of the
 // shared database (TENANCY.md section 5). The Worker can only ever add a
@@ -15,12 +15,13 @@
 // It prints the company ID and tier only.
 import pg from "pg";
 import { flag } from "./env-file.ts";
+import { databaseFiles } from "./environment.ts";
 import { databaseUrl } from "./load-env.ts";
 import { hyperdriveBindings } from "./worker-config.ts";
 
 const org = flag(process.argv, "--org");
 const tier = flag(process.argv, "--tier");
-const envFile = flag(process.argv, "--env-file") ?? ".dev.vars.step-18";
+const { shared: envFile } = databaseFiles(process.argv);
 const binding = tier === "shared" ? "HYPERDRIVE" : flag(process.argv, "--binding");
 
 function fail(message: string): never {
@@ -31,7 +32,6 @@ function fail(message: string): never {
 // Better Auth's IDs are letters, digits, - and _.
 if (!org || !/^[A-Za-z0-9_-]{1,64}$/.test(org)) fail("Pass the company's ID: --org <id> (from the organization table in D1).");
 if (tier !== "shared" && tier !== "enterprise") fail("Pass --tier shared or --tier enterprise.");
-if (envFile.startsWith(".dev.vars.tenant-")) fail("--env-file must be the SHARED database's file, where the tenants table is read.");
 if (!binding || (tier === "enterprise" && !/^HYPERDRIVE_TENANT_[A-Z0-9]+$/.test(binding))) {
   fail("An enterprise company needs --binding HYPERDRIVE_TENANT_<SLUG>.");
 }

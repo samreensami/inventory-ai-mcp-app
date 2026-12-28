@@ -1,17 +1,14 @@
 // Run these in YOUR OWN terminal, not through Claude: the request holds a password.
-// Step 14 runs on the SECOND Cloudflare account (the cf profile bound to this
-// folder), so these configs reuse the step-11 and Northwind step-10 connector
-// strings from .dev.vars.step-18 and .dev.vars.tenant-northwind, unchanged.
-// npm run hyperdrive:create                      -> creates learn-mcp-step-18-db (the shared database)
-// npm run hyperdrive:create -- --env-file .dev.vars.tenant-northwind --name learn-mcp-step-18-tenant-northwind
-//                                                 -> an enterprise company's own database
-// npm run hyperdrive:create -- --update <id>     -> after a new connector password
+// npm run hyperdrive:create -- --env staging                     -> the shared database
+// npm run hyperdrive:create -- --env staging --tenant northwind  -> Northwind's own database
+// Add --update to replace the password in a config that exists (its ID is in environments.ts).
+// Production's two configs already exist (step 14's), so there it only updates.
 // Add --dry-run to any of them to see the request (password redacted) without sending it.
 //
-// Creates (or updates) the Hyperdrive config for the production branch, with
-// query caching OFF, from CONNECTOR_DATABASE_URL in .dev.vars.step-18 (written
+// Creates (or updates) one environment's Hyperdrive config, with query caching
+// OFF, from CONNECTOR_DATABASE_URL in that environment's own env file (written
 // by connector-password.ts). It prints only the config's ID, which isn't a
-// secret: put it in cloudflare.config.ts.
+// secret: put it in environments.ts.
 //
 // cf sets caching off only through the raw request (--body), so this builds
 // that request from the saved string and runs cf directly (no shell): the
@@ -21,26 +18,24 @@
 // has the by-hand version with hyperdrive.json.)
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
+import { idOf } from "../environments.ts";
 import { flag, readEnvFile } from "./env-file.ts";
+import { deployedEnvironment } from "./environment.ts";
 
-const NAME = flag(process.argv, "--name") ?? "learn-mcp-step-18-db";
-// One config per database, named after this step so steps never share one.
-if (!/^learn-mcp-step-18-(db|tenant-[a-z0-9]+)$/.test(NAME)) {
-  console.error(`--name must be learn-mcp-step-18-db or learn-mcp-step-18-tenant-<slug>, not ${NAME}.`);
+const target = deployedEnvironment(process.argv);
+const tenant = flag(process.argv, "--tenant");
+if (process.argv.includes("--tenant") && tenant !== "northwind") {
+  console.error("--tenant takes northwind, the only company with its own database.");
   process.exit(1);
 }
-const envFile = flag(process.argv, "--env-file") ?? ".dev.vars.step-18";
-// A tenant's config must come from that tenant's own file, and the shared
-// config from the shared one, so a mix-up can't point a company's binding at
-// another company's database.
-const slug = NAME.match(/^learn-mcp-step-18-tenant-([a-z0-9]+)$/)?.[1];
-if (slug ? envFile !== `.dev.vars.tenant-${slug}` : envFile.startsWith(".dev.vars.tenant-")) {
-  console.error(`--name ${NAME} and --env-file ${envFile} don't belong together.`);
-  process.exit(1);
-}
-const updateId = flag(process.argv, "--update");
-if (updateId !== undefined && !/^[0-9a-f]{32}$/.test(updateId)) {
-  console.error("--update takes the config's 32-character ID.");
+// The name and the env file come from the same row of environments.ts, so a
+// mix-up can't point one environment, or one company, at another's database.
+const config = tenant ? target.hyperdriveNorthwind : target.hyperdrive;
+const envFile = tenant ? target.envFiles.northwind : target.envFiles.shared;
+const NAME = config.name;
+const updateId = process.argv.includes("--update") ? idOf(config) : undefined;
+if (!updateId && config.id) {
+  console.error(`${NAME} already exists. Add --update to give it the password now in ${envFile}.`);
   process.exit(1);
 }
 const dryRun = process.argv.includes("--dry-run");

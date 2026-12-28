@@ -20,7 +20,6 @@ export { SalesReportWorkflow } from "./reports/workflow";
 import { DatabaseUnavailableError, findPlacement } from "./db/tenant";
 import { type TenantContext, toAuthInfo } from "./tenant/context";
 import { handleQueueBatch } from "./imports/consumer";
-import { IMPORT_DLQ, IMPORT_QUEUE } from "./imports/message";
 
 // Created once, when the Worker starts. The handler keeps no request data:
 // on every request it calls the factory to build a fresh MCP server.
@@ -226,8 +225,8 @@ export default {
   // Step 12: the consumer for both order-import queues (cloudflare.config.ts
   // triggers). Each message is acked or retried on its own (src/imports/consumer.ts).
   async queue(batch): Promise<void> {
-    if (batch.queue === IMPORT_QUEUE) return handleQueueBatch(batch, false);
-    if (batch.queue === IMPORT_DLQ) return handleQueueBatch(batch, true);
+    if (batch.queue === env.IMPORT_QUEUE) return handleQueueBatch(batch, false);
+    if (batch.queue === env.IMPORT_DLQ) return handleQueueBatch(batch, true);
     // A queue this Worker doesn't know: retry rather than lose the messages.
     logLine("error", "unknown_queue", { queue: batch.queue, messages: batch.messages.length });
     batch.retryAll();

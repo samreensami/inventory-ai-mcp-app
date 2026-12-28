@@ -4,10 +4,6 @@ import { optionalTraceRef } from "../trace";
 // Step 12: the shape of one order-import queue message, and the limits every
 // part of the import shares (the tool, the consumer and the tests).
 
-/** The queue the tool sends to, and the dead-letter queue its failures end up in. */
-export const IMPORT_QUEUE = "learn-mcp-step-18-order-imports";
-export const IMPORT_DLQ = "learn-mcp-step-18-order-imports-dlq";
-
 /** Rows per queue message: one message is one database transaction in the consumer. */
 export const BATCH_SIZE = 50;
 /** The most rows one import may have. The CSV travels inside the tool call, through the model's context. */

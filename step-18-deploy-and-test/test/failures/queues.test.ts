@@ -1,14 +1,14 @@
 import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant } from "../../src/db/tenant";
-import { EVENT_DLQ, EVENT_QUEUE, type EventMessage } from "../../src/events/message";
+import { type EventMessage } from "../../src/events/message";
 import { parseImportCsv } from "../../src/imports/csv";
-import { IMPORT_DLQ, IMPORT_QUEUE, type ImportMessage } from "../../src/imports/message";
+import { type ImportMessage } from "../../src/imports/message";
 import { importMessages } from "../../src/imports/queue";
 import { recordImport } from "../../src/imports/store";
 import worker from "../../src/index";
 import { ownerOf, userStateFor } from "../../src/state/client";
-import { type TestUser, type ToolBody, callConfirmed, callTool, createUser, tokenFor } from "../helpers";
+import { IMPORT_DLQ, IMPORT_QUEUE, type TestUser, type ToolBody, callConfirmed, callTool, createUser, tokenFor } from "../helpers";
 import { ownerSql } from "../owner-db";
 import { seedFixture } from "../sales-fixture";
 import { databaseDown, replaceBinding } from "./outages";
@@ -139,24 +139,24 @@ describe("an event while something is down", () => {
     await userStateFor(owner).subscribeEvents(owner, ["order.created"], null, null);
     const { eventId, message } = await orderWithUnsentEvent();
     databaseDown();
-    expect(await deliver(EVENT_QUEUE, message, 2)).toEqual({ acked: false, retried: true, delay: 60 });
+    expect(await deliver(IMPORT_QUEUE, message, 2)).toEqual({ acked: false, retried: true, delay: 60 });
     vi.restoreAllMocks();
     expect((await outboxRow(eventId))?.published_at).toBeNull();
 
-    expect(await deliver(EVENT_QUEUE, message, 3)).toMatchObject({ acked: true });
+    expect(await deliver(IMPORT_QUEUE, message, 3)).toMatchObject({ acked: true });
     expect((await outboxRow(eventId))?.published_at).toBeInstanceOf(Date);
     expect(await userStateFor(owner).acceptEvent(owner, { eventId, name: "order.created" })).toEqual({ status: "duplicate" });
   });
 
   it("a dead event message is dropped, but the event stays unpublished, so the relay sends it later", async () => {
     const { eventId, message } = await orderWithUnsentEvent();
-    expect(await deliver(EVENT_DLQ, message)).toMatchObject({ acked: true, retried: false });
+    expect(await deliver(IMPORT_DLQ, message)).toMatchObject({ acked: true, retried: false });
     expect(await outboxRow(eventId)).toEqual({ published_at: null });
   });
 
   it("a malformed event message is dropped, not retried forever", async () => {
     const { message } = await orderWithUnsentEvent();
-    expect(await deliver(EVENT_QUEUE, { ...message, eventId: "not-an-id" })).toMatchObject({ acked: true, retried: false });
+    expect(await deliver(IMPORT_QUEUE, { ...message, eventId: "not-an-id" })).toMatchObject({ acked: true, retried: false });
   });
 });
 

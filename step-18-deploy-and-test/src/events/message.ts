@@ -1,14 +1,10 @@
 import { z } from "zod";
-import { IMPORT_DLQ, IMPORT_QUEUE } from "../imports/message";
 
 // Step 15: one "publish this event" queue message. It travels on this step's
-// own queue (learn-mcp-step-18-order-imports), beside the import batches; the
+// order-import queue (environments.ts names it), beside the import batches; the
 // consumer tells them apart by `kind`. It carries only the event's ID and the
 // tenant envelope: the consumer reads the event itself from the outbox, in
 // the company's own database, so a message can't invent an event.
-
-export const EVENT_QUEUE = IMPORT_QUEUE;
-export const EVENT_DLQ = IMPORT_DLQ;
 
 export const eventMessageSchema = z.strictObject({
   v: z.literal(1),

@@ -1,4 +1,4 @@
-// npm run check:oracle
+// npm run check:oracle -- --env staging | production
 //
 // Level 4 of docs/agentic-app-verification.md: calls the DEPLOYED server's
 // tools over MCP as two test users, and compares every structured result with
@@ -9,15 +9,17 @@
 // sees a password. It keeps the two access tokens in memory, never prints or
 // saves them, and asks for no refresh token.
 //
-// Writes verification/oracle-results.md. Exits 1 on any mismatch,
+// Writes verification/oracle-results-<environment>.md. Exits 1 on any mismatch,
 // except in a case the oracle marks as expected to fail, which must mismatch.
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { deployedEnvironment } from "./environment.ts";
 import { type Check, type Json, type Outcome, type ToolCall, type User, callsFor, compareCase, compareCrossTenant, orgIds, outcomeOf, parseOracle } from "./oracle-lib.ts";
 
-const ORIGIN = "https://learn-mcp-step-18.techbitz-ai-solutions-2.workers.dev";
+const target = deployedEnvironment(process.argv);
+const ORIGIN = target.url;
 const MCP_URL = `${ORIGIN}/mcp`;
 const AUTH = `${ORIGIN}/api/auth`;
 const PROTOCOL_VERSION = "2026-07-28";
@@ -33,7 +35,7 @@ const read = (path: string): string => readFileSync(join(root, path), "utf8").re
 // Read and check everything local first, so a mistake there costs no sign-in.
 const oracleText = read("verification/oracle.md");
 const cases = parseOracle(oracleText);
-const orgs = orgIds(oracleText);
+const orgs = orgIds(oracleText, target.name);
 const policies = { riverside: read("policies/shared-company/discounts.md"), northwind: read("policies/northwind/discounts.md") };
 cases.forEach(callsFor);
 
@@ -208,11 +210,11 @@ for (const m of mismatches) console.log(`MISMATCH  ${m}`);
 
 const cell = (text: string): string => text.replaceAll("|", "\\|").replaceAll("\n", " ");
 writeFileSync(
-  join(root, "verification/oracle-results.md"),
+  join(root, `verification/oracle-results-${target.name}.md`),
   [
     "# Oracle comparison",
     "",
-    `Written by \`npm run check:oracle\` at ${new Date().toISOString()}, against ${MCP_URL}. Don't edit it by hand: run the script again.`,
+    `Written by \`npm run check:oracle -- --env ${target.name}\` at ${new Date().toISOString()}, against ${MCP_URL}. Don't edit it by hand: run the script again.`,
     "",
     `**${totals}**`,
     "",

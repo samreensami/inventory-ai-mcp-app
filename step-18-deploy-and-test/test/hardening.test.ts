@@ -286,7 +286,7 @@ describe("secrets stay out of code, logs, errors and results (R11)", () => {
     expect(errorText("x".repeat(5000))).toHaveLength(300);
   });
 
-  const sources = import.meta.glob(["../src/**/*.{ts,md}", "../scripts/*.ts", "../widgets/**/*.{ts,tsx}", "../cloudflare.config.ts"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+  const sources = import.meta.glob(["../src/**/*.{ts,md}", "../scripts/*.ts", "../widgets/**/*.{ts,tsx}", "../cloudflare.config.ts", "../environments.ts"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
   it("no source file holds a secret value", () => {
     expect(Object.keys(sources).length).toBeGreaterThan(80);

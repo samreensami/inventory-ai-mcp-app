@@ -1,6 +1,6 @@
 # Production plan: Stockroom sales server (step 18)
 
-**Status:** waiting for my approval. Nothing in this plan has been built yet.
+**Status:** approved by me on 2026-12-28, with all four recommendations.
 **Date:** 2026-12-27
 
 ## The goal

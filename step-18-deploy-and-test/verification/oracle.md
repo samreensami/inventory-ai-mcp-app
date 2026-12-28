@@ -21,6 +21,15 @@ I chose these cases and rules on 2026-12-26. I work out every answer myself, wit
 
 I ran my own SQL in Neon's SQL editor: Northwind (org `mn9rMx2570qALDGUwsxyzl5LYir6mwsi`) on branch `step-10` of project stockroom-tenant-northwind, and Riverside (org `TfirRrFoY9pnUoTi30sHbKxFNnU6VAyZ`) on branch `step-11` of project inventory-ai-mcp-app. Every query filters on `org_id`, because the owner account sees every company. Revenue is always `SUM(order_items.quantity * order_items.unit_price)`. The queries were written with an AI tutor's help from the schema in `db/migrations/0004_third_normal_form.sql`, not from the server's code, and I ran each one myself. Case 10 comes from reading the two policy files.
 
+## Company IDs
+
+Each server has its own sign-in database, so the two test companies have different IDs on each. `npm run check:oracle` checks that I signed in to the right company. The IDs under "Where I got the answers" are from step 17, whose sample sales are the same.
+
+| Server | Northwind | Riverside |
+| --- | --- | --- |
+| staging | not created yet | not created yet |
+| production | not created yet | not created yet |
+
 ## The cases
 
 ### 1. Money total
