@@ -26,12 +26,16 @@ Route: FDE Hackathon
 
 - **Staging's own resources, created 2026-12-28 in the second account:** D1 `learn-mcp-step-18-staging-auth` (`d7533d77-24af-47d1-9e58-7a4241ecbd35`) with the sign-in migration applied, KV `learn-mcp-step-18-staging-config` (`c84c18bc9359440fa5bb741c57ebde38`), and queues `learn-mcp-step-18-staging-order-imports` and `learn-mcp-step-18-staging-order-imports-dlq`. I created its two Neon projects, `stockroom-staging` and `stockroom-staging-northwind`. Claude checked, printing yes or no only, that they are separate, empty and used by no other environment, then applied all 15 migrations to both: row-level security is forced on all 23 tables with a company column, and the connector role can't bypass it. Its two Hyperdrive configs, caching off, are `learn-mcp-step-18-staging-db` (`44466c5f2ca74c0096d08129a1513e91`) and `learn-mcp-step-18-staging-tenant-northwind` (`15c7281fb3bd4e15a93928713255476f`). At my request Claude ran the password, Hyperdrive and secrets commands; none of them printed a value.
 
+- **First staging deploy, 2026-12-28,** from commit `ee54e9d`: version `0325a0a7-3ee6-4141-be49-eb1276acd88b` at https://learn-mcp-step-18-staging.techbitz-ai-solutions-2.workers.dev/mcp. Checked without signing in: `/mcp` answers 401 with no token and with a fake one, five closed organization endpoints answer 404, and the sign-in page loads. Production is not deployed.
+
+- **Staging companies set up, 2026-12-29.** I signed up as Northwind in Claude and as Riverside in ChatGPT (their IDs are in `verification/oracle.md`). With my approval, Claude named them, put Northwind on the enterprise tier before it had data, and loaded 140 orders, 3 policy documents (13 passages) and 10 product embeddings for each. Checked afterwards: Northwind's only row in the shared database is its `tenants` row, Riverside has nothing in Northwind's database, and the connector role sees no orders without a company set.
+- **One sign-up showed "Failed to fetch"**, although the account was probably created. Only one account and company exist for that email. Cause not confirmed; watch for it on production.
+
 ### Still to do by hand
 
-- Approve the first staging deploy. Before production's, create its two secrets in `.dev.vars.deploy-production`.
-- In each environment: sign up with my two test emails, then approve registering Northwind's tier and loading the sample and search data.
-- Put each environment's two company IDs in the "Company IDs" table in `verification/oracle.md`.
-- Connect the `/mcp` URLs in Claude and ChatGPT.
+- Before production's first deploy, create its two secrets in `.dev.vars.deploy-production`.
+- On staging: ask Claude and ChatGPT the live check questions.
+- On production, after its first deploy: connect Claude and ChatGPT, sign up with my two test emails, then approve naming the companies, registering Northwind's tier and loading the sample and search data. Put the two company IDs in `verification/oracle.md`.
 
 ### Tests
 
