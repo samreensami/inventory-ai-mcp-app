@@ -24,10 +24,11 @@ Route: FDE Hackathon
 - **No default environment in the scripts.** `check:oracle`, `evals`, `db:migrate:all`, `tenant:register`, `hyperdrive:create` and `auth:migrate` need `--env`. Plain `npm run deploy` stops and asks where, because `cf` would take it as production.
 - **Dry runs, nothing deployed:** the production build has the right names and IDs. The staging build was tried with stand-in IDs, and held none of production's names or IDs.
 
+- **Staging's own resources, created 2026-12-28 in the second account:** D1 `learn-mcp-step-18-staging-auth` (`d7533d77-24af-47d1-9e58-7a4241ecbd35`) with the sign-in migration applied, KV `learn-mcp-step-18-staging-config` (`c84c18bc9359440fa5bb741c57ebde38`), and queues `learn-mcp-step-18-staging-order-imports` and `learn-mcp-step-18-staging-order-imports-dlq`. I created its two Neon projects, `stockroom-staging` and `stockroom-staging-northwind`. Claude checked, printing yes or no only, that they are separate, empty and used by no other environment, then applied all 15 migrations to both: row-level security is forced on all 23 tables with a company column, and the connector role can't bypass it. Its two Hyperdrive configs, caching off, are `learn-mcp-step-18-staging-db` (`44466c5f2ca74c0096d08129a1513e91`) and `learn-mcp-step-18-staging-tenant-northwind` (`15c7281fb3bd4e15a93928713255476f`). At my request Claude ran the password, Hyperdrive and secrets commands; none of them printed a value.
+
 ### Still to do by hand
 
-- Create two Neon projects in Singapore, `stockroom-staging` and `stockroom-staging-northwind`, and put their owner strings (direct host) in `.dev.vars.step-18-staging` and `.dev.vars.tenant-northwind-staging`.
-- Run the password and Hyperdrive commands for both, then create the two secrets for each environment (`.dev.vars.example` says how).
+- Approve the first staging deploy. Before production's, create its two secrets in `.dev.vars.deploy-production`.
 - In each environment: sign up with my two test emails, then approve registering Northwind's tier and loading the sample and search data.
 - Put each environment's two company IDs in the "Company IDs" table in `verification/oracle.md`.
 - Connect the `/mcp` URLs in Claude and ChatGPT.
@@ -35,4 +36,4 @@ Route: FDE Hackathon
 ### Tests
 
 - After the copy: `npm run typecheck` and the architecture check (18 rules) pass, and all 896 tests pass (49 files) in one local run.
-- After the environments (instruction 3): the typecheck and the architecture check pass. The full local run passed 903 of 904 tests (50 files). The one failure was a race in an old test (`test/events.test.ts`, S7): it shared a company with earlier tests, and one of their real queued events arrived while it was counting webhook calls. It now has its own company, and that file passes. The full suite has not been run again on my computer since; CI runs it on the push.
+- After the environments (instruction 3): the typecheck and the architecture check pass. The full local run passed 903 of 904 tests (50 files). The one failure was a race in an old test (`test/events.test.ts`, S7): it shared a company with earlier tests, and one of their real queued events arrived while it was counting webhook calls. It now has its own company, and that file passes. The full suite then passed in CI for commit `943ebfb` ([run 52296452531](https://github.com/samreensami/inventory-ai-mcp-app/actions/runs/52296452531)).

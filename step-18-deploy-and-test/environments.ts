@@ -28,14 +28,14 @@ export const ENVIRONMENTS: Record<"staging" | "production", Environment> = {
     url: `https://learn-mcp-step-18-staging.${SUBDOMAIN}`,
     domains: [],
     // null: not created yet. Building staging stops until every ID is filled in.
-    authDb: { name: "learn-mcp-step-18-staging-auth", id: null },
-    config: { name: "learn-mcp-step-18-staging-config", id: null },
+    authDb: { name: "learn-mcp-step-18-staging-auth", id: "d7533d77-24af-47d1-9e58-7a4241ecbd35" },
+    config: { name: "learn-mcp-step-18-staging-config", id: "c84c18bc9359440fa5bb741c57ebde38" },
     importQueue: "learn-mcp-step-18-staging-order-imports",
     importDlq: "learn-mcp-step-18-staging-order-imports-dlq",
     reportWorkflow: "learn-mcp-step-18-staging-sales-report",
     // Two Neon projects of staging's own: stockroom-staging and stockroom-staging-northwind.
-    hyperdrive: { name: "learn-mcp-step-18-staging-db", id: null },
-    hyperdriveNorthwind: { name: "learn-mcp-step-18-staging-tenant-northwind", id: null },
+    hyperdrive: { name: "learn-mcp-step-18-staging-db", id: "44466c5f2ca74c0096d08129a1513e91" },
+    hyperdriveNorthwind: { name: "learn-mcp-step-18-staging-tenant-northwind", id: "15c7281fb3bd4e15a93928713255476f" },
     // Not .dev.vars.staging: cf loads that file by itself for `cf dev --mode staging`.
     envFiles: { shared: ".dev.vars.step-18-staging", northwind: ".dev.vars.tenant-northwind-staging" },
   },
