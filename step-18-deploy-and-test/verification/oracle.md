@@ -28,7 +28,7 @@ Each server has its own sign-in database, so the two test companies have differe
 | Server | Northwind | Riverside |
 | --- | --- | --- |
 | staging | `yAY2ST1a3MyuyTXIqA2rG8iaed5ampmI` | `jxPPCr1B038wEBzOFNnfONnGt3RyVgEV` |
-| production | not created yet | not created yet |
+| production | `A1KMHz8ABQDYipdFg4LfkWPEewDqbM0y` | `HjcmKjQiejjta0Xg43jbZz5hq6eCfI7f` |
 
 ## The cases
 

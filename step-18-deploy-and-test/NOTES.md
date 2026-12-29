@@ -1,6 +1,6 @@
 # Step 18 notes: Deploy and test
 
-Live server (not deployed yet): https://learn-mcp-step-18.techbitz-ai-solutions-2.workers.dev/mcp
+Live server (production): https://learn-mcp-step-18.techbitz-ai-solutions-2.workers.dev/mcp
 Route: FDE Hackathon
 
 ## My decisions
@@ -26,18 +26,24 @@ Route: FDE Hackathon
 
 - **Staging's own resources, created 2026-12-28 in the second account:** D1 `learn-mcp-step-18-staging-auth` (`d7533d77-24af-47d1-9e58-7a4241ecbd35`) with the sign-in migration applied, KV `learn-mcp-step-18-staging-config` (`c84c18bc9359440fa5bb741c57ebde38`), and queues `learn-mcp-step-18-staging-order-imports` and `learn-mcp-step-18-staging-order-imports-dlq`. I created its two Neon projects, `stockroom-staging` and `stockroom-staging-northwind`. Claude checked, printing yes or no only, that they are separate, empty and used by no other environment, then applied all 15 migrations to both: row-level security is forced on all 23 tables with a company column, and the connector role can't bypass it. Its two Hyperdrive configs, caching off, are `learn-mcp-step-18-staging-db` (`44466c5f2ca74c0096d08129a1513e91`) and `learn-mcp-step-18-staging-tenant-northwind` (`15c7281fb3bd4e15a93928713255476f`). At my request Claude ran the password, Hyperdrive and secrets commands; none of them printed a value.
 
-- **First staging deploy, 2026-12-28,** from commit `ee54e9d`: version `0325a0a7-3ee6-4141-be49-eb1276acd88b` at https://learn-mcp-step-18-staging.techbitz-ai-solutions-2.workers.dev/mcp. Checked without signing in: `/mcp` answers 401 with no token and with a fake one, five closed organization endpoints answer 404, and the sign-in page loads. Production is not deployed.
+- **First staging deploy, 2026-12-28,** from commit `ee54e9d`: version `0325a0a7-3ee6-4141-be49-eb1276acd88b` at https://learn-mcp-step-18-staging.techbitz-ai-solutions-2.workers.dev/mcp. Checked without signing in: `/mcp` answers 401 with no token and with a fake one, five closed organization endpoints answer 404, and the sign-in page loads.
 
 - **Staging companies set up, 2026-12-29.** I signed up as Northwind in Claude and as Riverside in ChatGPT (their IDs are in `verification/oracle.md`). With my approval, Claude named them, put Northwind on the enterprise tier before it had data, and loaded 140 orders, 3 policy documents (13 passages) and 10 product embeddings for each. Checked afterwards: Northwind's only row in the shared database is its `tenants` row, Riverside has nothing in Northwind's database, and the connector role sees no orders without a company set.
-- **One sign-up showed "Failed to fetch"**, although the account was probably created. Only one account and company exist for that email. Cause not confirmed; watch for it on production.
+- **"Failed to fetch" on Create account, seen once on staging and once on production (2026-12-29, about 14:22 UTC).** The request never reached the Worker: production's logs show the sign-in page opening at 14:12:19 and no sign-up after it, and no account was created. On staging, only the two sign-ups that worked were logged, so the failed press created nothing there either. Not a redirect inside the fetch: the server answers with JSON and the page then changes address itself. So the connection failed between the browser and Cloudflare; why isn't known. Pressing the button again is safe. The sign-in link lasts 10 minutes, so after that, connect again from the app.
 
 - **Live check on staging, 2026-12-29.** Claude (Northwind Retail) and ChatGPT (Riverside Supplies) each named the right company and gave 140 orders and PKR 2,415,160. On the discount allowed without approval, Claude said 5% and ChatGPT said 10%, each right for its own company (`claude-staging-q1.png`, `claude-staging-q2.png`, `chatgpt-staging-q1.png`, `chatgpt-staging-q2.png`).
 - **Known limit, same as step 17:** Claude said the rules it got don't say who approves 5% to 10%. The rule is loaded (discounts, line 5), but search returns the three closest rules and it wasn't one of them for that question. Asked "Who has to approve an 8% discount?", staging's search returns it first (similarity 0.698).
 
+- **First production deploy, 2026-12-29,** from commit `7ea444f`: version `dee30087-5a00-47b1-b534-b8677909e9ad`. **Live `/mcp` URL: https://learn-mcp-step-18.techbitz-ai-solutions-2.workers.dev/mcp**. Its secrets are new, not staging's. The same checks without signing in passed, and steps 14 to 17 and staging still answer. I deployed while CI for `7ea444f` was still running: it only added notes and screenshots to `81053fa`, which had passed. CI for `7ea444f` then passed too.
+
+- **Production companies set up, 2026-12-29.** Signed up again as Northwind in Claude and Riverside in ChatGPT (IDs in `verification/oracle.md`), and I checked which email owned which company first. With my approval, Claude did the same setup as on staging: names, Northwind on the enterprise tier, and 140 orders, 3 policy documents and 10 product embeddings each. Production shares its databases with my earlier steps, so every other company's rows were fingerprinted before and after, in all 23 company tables of both databases (9,937 and 9,260 rows): nothing changed. The separation check passed as on staging.
+
+- **Live check on production, 2026-12-29.** Claude (Northwind Retail) said 5% and ChatGPT (Riverside Supplies) said 10%, and both gave 140 orders and PKR 2,415,160.
+- **ChatGPT's chart showed one month** (Dec 2025, "Showing the first 1 groups"), with the right totals. That is what `get_sales_summary` returns when it is called with `limit: 1`: the totals cover the whole period and the bars stop at the limit, oldest month first. Repeating that call gave the same result, and without a limit it gave all 12 months. The audit log doesn't keep arguments, so the limit ChatGPT sent is inferred. The wording "1 groups" is a small display flaw.
+
 ### Still to do by hand
 
-- Before production's first deploy, create its two secrets in `.dev.vars.deploy-production`.
-- On production, after its first deploy: connect Claude and ChatGPT, sign up with my two test emails, then approve naming the companies, registering Northwind's tier and loading the sample and search data. Put the two company IDs in `verification/oracle.md`.
+- Continue with CI/CD (instruction 4).
 
 ### Tests
 
