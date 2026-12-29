@@ -31,10 +31,12 @@ Route: FDE Hackathon
 - **Staging companies set up, 2026-12-29.** I signed up as Northwind in Claude and as Riverside in ChatGPT (their IDs are in `verification/oracle.md`). With my approval, Claude named them, put Northwind on the enterprise tier before it had data, and loaded 140 orders, 3 policy documents (13 passages) and 10 product embeddings for each. Checked afterwards: Northwind's only row in the shared database is its `tenants` row, Riverside has nothing in Northwind's database, and the connector role sees no orders without a company set.
 - **One sign-up showed "Failed to fetch"**, although the account was probably created. Only one account and company exist for that email. Cause not confirmed; watch for it on production.
 
+- **Live check on staging, 2026-12-29.** Claude (Northwind Retail) and ChatGPT (Riverside Supplies) each named the right company and gave 140 orders and PKR 2,415,160. On the discount allowed without approval, Claude said 5% and ChatGPT said 10%, each right for its own company (`claude-staging-q1.png`, `claude-staging-q2.png`, `chatgpt-staging-q1.png`, `chatgpt-staging-q2.png`).
+- **Known limit, same as step 17:** Claude said the rules it got don't say who approves 5% to 10%. The rule is loaded (discounts, line 5), but search returns the three closest rules and it wasn't one of them for that question. Asked "Who has to approve an 8% discount?", staging's search returns it first (similarity 0.698).
+
 ### Still to do by hand
 
 - Before production's first deploy, create its two secrets in `.dev.vars.deploy-production`.
-- On staging: ask Claude and ChatGPT the live check questions.
 - On production, after its first deploy: connect Claude and ChatGPT, sign up with my two test emails, then approve naming the companies, registering Northwind's tier and loading the sample and search data. Put the two company IDs in `verification/oracle.md`.
 
 ### Tests
