@@ -41,9 +41,15 @@ Route: FDE Hackathon
 - **Live check on production, 2026-12-29.** Claude (Northwind Retail) said 5% and ChatGPT (Riverside Supplies) said 10%, and both gave 140 orders and PKR 2,415,160.
 - **ChatGPT's chart showed one month** (Dec 2025, "Showing the first 1 groups"), with the right totals. That is what `get_sales_summary` returns when it is called with `limit: 1`: the totals cover the whole period and the bars stop at the limit, oldest month first. Repeating that call gave the same result, and without a limit it gave all 12 months. The audit log doesn't keep arguments, so the limit ChatGPT sent is inferred. The wording "1 groups" is a small display flaw.
 
+- **CI/CD built, 2026-12-29 (instruction 4), not run on GitHub yet.** After the tests, `main` builds staging and production from one commit, deploys staging, checks it live and waits for my approval before production. Commits that change only notes or screenshots deploy nothing. The decisions are in `scripts/release-lib.ts`, tested in `test/release.test.ts`. Full local run: all 915 tests pass (51 files).
+- **What stops a bad release:** the build check refuses a build with the other environment's names or IDs, or a secret's value; production goes out only if its commit is the newest one on staging; and the live check runs after each deploy. Tried by hand: both real builds pass, production's build offered as staging's is refused, and both live servers pass.
+- **Staging CI token replaced, 2026-12-30 entry.** The first token was shown in a screenshot by accident before the pipeline ever ran. I rolled it in Cloudflare, which gives it a new value, and updated the GitHub secret (GitHub shows it changed 2026-12-29 19:21 UTC). The token was meant for the staging Worker only, so production was not in its scope.
+- **Evals stay by hand** (plan.md, decision 4), so CI doesn't block on their pass rate as instruction 4 asks. My approval does.
+
 ### Still to do by hand
 
-- Continue with CI/CD (instruction 4).
+- Done 2026-12-30: both GitHub environments and their Cloudflare tokens (Editor on one Worker each, 90 days). Only `main` can deploy, and production waits for my approval. Renew both tokens before they expire.
+- Push the pipeline, look at staging, and **reject** production once, to prove the gate holds.
 
 ### Tests
 

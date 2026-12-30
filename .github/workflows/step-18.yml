@@ -1,12 +1,18 @@
-# Step 18 in CI, on every push that changes this step: the architecture check,
-# the typecheck and every test. The cross-tenant tests have a step of their own,
-# so a leak between companies is named in the run. The rest include the retrieval
-# question set (evals/retrieval.json) with the test embedder. The build fails
-# if found-in-the-top-three or correct abstentions drop below the minimums.
+# Step 18's pipeline (plan.md, "CI/CD").
+#   Every push and pull request: the architecture check, the typecheck and every
+#   test. The cross-tenant tests have a step of their own, so a leak between
+#   companies is named in the run. The rest include the retrieval question set
+#   (evals/retrieval.json) with the test embedder.
+#   On main, if those pass and more than notes changed: build both environments
+#   once, deploy staging, check it live, then WAIT for my approval and deploy
+#   production from the build made before staging.
 #
-# It needs no secrets and no Cloudflare login: remote bindings are off in the
-# test config, the test embedder needs no network, and the database is a
+# The tests need no secrets and no Cloudflare login: remote bindings are off in
+# the test config, the test embedder needs no network, and the database is a
 # throwaway Postgres with pgvector in a service container on localhost.
+# Only the two deploy steps ever see a Cloudflare token. Each token is a secret
+# of its own GitHub environment and can change one Worker only.
+# Actions are pinned to exact commits, because a tag can be moved.
 name: step-18
 
 on:
@@ -29,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Architecture check
         working-directory: step-18-deploy-and-test
         run: bash scripts/check-architecture.sh
@@ -54,8 +60,8 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -69,3 +75,148 @@ jobs:
       - name: All other tests
         if: ${{ !cancelled() }}
         run: npm test -- --exclude "test/tenancy/**" --exclude test/tenant-isolation.test.ts
+
+  # Notes and screenshots run the tests above, but start no deploy.
+  changes:
+    needs: [architecture, test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      deploy: ${{ steps.gate.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the whole history, to compare with the commit on staging
+          persist-credentials: false
+      - id: gate
+        working-directory: step-18-deploy-and-test
+        run: node scripts/release-gate.ts changes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          STAGING_ENVIRONMENT: step-18-staging
+
+  # One commit, one lockfile, two builds: cf records the mode in a build, and
+  # refuses to deploy staging's build as production's.
+  build:
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+    strategy:
+      matrix:
+        environment: [staging, production]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - run: npm run build:${{ matrix.environment }}
+      - run: npm run check:build -- --env ${{ matrix.environment }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: step-18-${{ matrix.environment }}
+          path: step-18-deploy-and-test/.cloudflare/output/
+          include-hidden-files: true # .cloudflare starts with a dot
+          if-no-files-found: error
+          retention-days: 30 # as long as GitHub waits for an approval
+
+  staging:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: step-18-staging
+      url: https://learn-mcp-step-18-staging.techbitz-ai-solutions-2.workers.dev
+    # One deploy at a time, and never stopped halfway.
+    concurrency:
+      group: step-18-staging
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: step-18-staging
+          path: step-18-deploy-and-test/.cloudflare/output/
+      - run: npm run check:build -- --env staging
+      # No --secrets-file: a deploy keeps the Worker's own secrets.
+      - name: Deploy staging
+        run: npm run deploy:prebuilt -- --tag "${GITHUB_SHA::12}" --message "CI run $GITHUB_RUN_ID"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_SEND_TELEMETRY: "false"
+      - run: npm run check:live -- --env staging
+      - name: What to check before approving production
+        run: |
+          {
+            echo "## Staging runs ${GITHUB_SHA::7}. Before you approve production:"
+            echo "- [ ] Claude (Northwind) and ChatGPT (Riverside) each see only their own company on staging"
+            echo "- [ ] The change you are releasing works on staging"
+            echo "- [ ] If a tool or its description changed: the prompts in evals/CHECKLIST.md, by hand"
+            echo "- [ ] VERIFICATION.md names this commit (from instruction 6 on)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Waits for me: the step-18-production environment has me as required
+  # reviewer. Until I approve, this job can't start or read its token.
+  production:
+    needs: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      deployments: read
+    environment:
+      name: step-18-production
+      url: https://learn-mcp-step-18.techbitz-ai-solutions-2.workers.dev
+    concurrency:
+      group: step-18-production
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: step-18-deploy-and-test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Is this commit still the one on staging?
+        run: node scripts/release-gate.ts release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          STAGING_ENVIRONMENT: step-18-staging
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: step-18-production
+          path: step-18-deploy-and-test/.cloudflare/output/
+      - run: npm run check:build -- --env production
+      - name: Deploy production
+        run: npm run deploy:prebuilt -- --tag "${GITHUB_SHA::12}" --message "CI run $GITHUB_RUN_ID"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_SEND_TELEMETRY: "false"
+      - run: npm run check:live -- --env production

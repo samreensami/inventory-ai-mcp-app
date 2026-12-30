@@ -1,6 +1,6 @@
 # Production plan: Stockroom sales server (step 18)
 
-**Status:** approved by me on 2026-12-28, with all four recommendations.
+**Status:** approved by me on 2026-12-28, with all four recommendations. The CI/CD section was detailed and approved on 2026-12-29.
 **Date:** 2026-12-27
 
 ## The goal
@@ -67,10 +67,64 @@ When there is a domain, it goes under `domains` in the production part of the co
 
 ## CI/CD (instruction 4)
 
-1. **Every push:** architecture check, typecheck, cross-tenant tests and all other tests.
-2. **On `main`, if they pass:** build and deploy staging.
-3. **Then it waits for me.** The GitHub environment `production` has me as required reviewer, which is free for public repos.
-4. **After I approve:** deploy production.
+**Status of this section:** approved by me on 2026-12-29, as recommended (decisions 5 and 6). The rest of the plan was approved on 2026-12-28.
+
+### Decisions for me
+
+| # | Question | Recommended | Other choice |
+| --- | --- | --- | --- |
+| 5 | What goes in the first release? | **Only the chart's wording** ("Showing the first 1 group"). It is a real change I can see, and no tool description changes, so no evals are needed. The description fix is the second release | Both halves at once. A changed description means all 30 prompts again, in Claude and in ChatGPT, on staging first |
+| 6 | Do notes and screenshots start a deploy? | **No.** They still run the tests. Staging deploys only when something else changed since the last commit deployed there | Every push deploys. Simpler, but each notes commit leaves another production approval waiting |
+
+### What happens on a push
+
+| Stage | Runs when | What it does | Secrets it can see |
+| --- | --- | --- | --- |
+| 1. Test | every push and pull request | architecture check, typecheck, cross-tenant tests, all other tests (as now, about 3 minutes) | none |
+| 2. Build | `main`, after 1 passes | builds staging and production from the same commit, checks that neither holds the other's names or IDs, and keeps both builds | none |
+| 3. Staging | after 2 | `cf deploy --prebuilt`, then the live check | staging's token |
+| 4. Production | after 3, **and after I approve** | checks this commit is still the one on staging, `cf deploy --prebuilt`, then the live check | production's token, only after I approve |
+
+- **The live check** (new script, no sign-in): `/mcp` refuses a missing and a fake token, the sign-in page loads, the closed company endpoints answer 404, and the sign-in details name the right address. If it fails, the run fails and I roll back by hand.
+- **One deploy at a time** for each environment, and a running deploy is never cancelled halfway.
+- **Every version is tagged with its commit,** so I can see what is live.
+- **An approval left alone** expires after 30 days, and an old one can't put old code over newer code, because of the check in stage 4.
+
+### Evals before approval
+
+Instruction 4 asks for the eval script to run in CI. As approved in decision 4, I do them **by hand** instead: I have no API credits, and the script also needs a sign-in token that soon expires. So CI can't block on the pass rate; my approval does. The run's summary will remind me what to check first, and link `evals/CHECKLIST.md`.
+
+### Tokens
+
+- **Two Cloudflare tokens, one per environment,** each with the **Editor** role on **one Worker only**. This is better than the risk noted under Secrets above: a leaked staging token couldn't touch production or steps 14 to 17.
+- Cloudflare's guide says Editor on the Worker is enough to deploy one with D1, KV and Hyperdrive bindings. It doesn't say so for **queue consumers and the Workflow**, which a deploy also sets. The first staging run will show it. If it is refused, I add only the permission it names, and note it here.
+- Each has an expiry date, and is stored as a GitHub **environment** secret, which only that environment's job can read.
+- The Worker's own secrets are **not** given to GitHub. A deploy keeps the ones already set.
+
+### GitHub settings
+
+- Environment `step-18-staging`: only `main` may deploy. The names carry the step, because later steps will deploy from this fork too.
+- Environment `step-18-production`: only `main` may deploy, with me as required reviewer. "Prevent self-review" stays **off**, because I work alone and couldn't approve my own release.
+- **Both must exist before the first push of the workflow.** GitHub creates a missing environment by itself, with no reviewer.
+- Pull requests from other people's forks run the tests only, and get no secrets.
+- The third-party steps in the workflow are GitHub's own, pinned to exact commits.
+
+### The first change: the chart
+
+1. **Release 1:** the widget says "Showing the first 1 group" instead of "1 groups", with a test.
+2. **Release 2 (after the 30 prompts on staging):** the description of `limit` tells the model to leave it out unless the user asks for a top few, so ChatGPT is less likely to ask for one month.
+
+### Order of work
+
+1. I approve this section.
+2. Claude changes the workflow, adds the live check script and its tests, and runs everything locally. Nothing is deployed.
+3. I create the two tokens and the two GitHub environments, following Claude's steps.
+4. I commit and push. This proves the pipeline with **no change to the app**: staging deploys, production waits, and I **reject** it, to prove that the gate holds.
+5. Claude makes release 1. I push it, look at the chart on staging, approve, and look at production.
+
+Gradual rollout and the practice rollback stay in instruction 6, so CI deploys to 100% until then.
+
+### Unchanged from the approved plan
 
 **"Build once" means once per environment.** `cf` records the mode in the build and refuses to deploy a staging build as production. So CI builds both from the same commit with the same lockfile, keeps them, and deploys each with `cf deploy --prebuilt`. The code is the same; only the names and IDs differ.
 

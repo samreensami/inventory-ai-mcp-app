@@ -42,6 +42,7 @@ The order is a judgement: likelihood and impact together, with open gaps ahead o
 | Membership and roles | D1 | Control of a whole company |
 | Sign-in accounts, sessions, OAuth grants | D1 | Someone acts as that person |
 | JWT signing keys | D1, encrypted with `BETTER_AUTH_SECRET` | Forged tokens for anyone, in any company |
+| CI's Cloudflare tokens (step 18) | GitHub environment secrets, one per environment, each limited to one Worker and expiring | Whoever holds one can replace that Worker's code, and through it reach that environment's data |
 | `BETTER_AUTH_SECRET` | Worker secret | The signing keys can be decrypted |
 | Database password for `stockroom_connector` | Hyperdrive config only | Row-level security still applies, but its holder can set any company |
 | Webhook signing secrets, drafts, limits | One Durable Object per person per company | Forged webhook calls, or a lost draft |
