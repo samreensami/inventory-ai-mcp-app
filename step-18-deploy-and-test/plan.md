@@ -123,7 +123,7 @@ Instruction 4 asks for the eval script to run in CI. As approved in decision 4, 
 1. I approve this section.
 2. Claude changes the workflow, adds the live check script and its tests, and runs everything locally. Nothing is deployed.
 3. I create the two tokens and the two GitHub environments, following Claude's steps.
-4. I commit and push. This proves the pipeline with **no change to the app**: staging deploys, production waits, and I **reject** it, to prove that the gate holds. *(2026-12-30: I approved it by mistake. See NOTES.md. The reject test moves to release 1.)*
+4. I commit and push. This proves the pipeline with **no change to the app**: staging deploys, production waits, and I **reject** it, to prove that the gate holds. *(2026-12-30: I approved it by mistake. See NOTES.md. The reject test moves to release 1. On release 1 it happened again, so it moves to the "Failed to fetch" release.)*
 5. Claude makes release 1. I push it, look at the chart on staging, **reject** production, and check that production hasn't changed. Then I use **Re-run failed jobs**, approve, and look at production.
 
 Gradual rollout and the practice rollback stay in instruction 6, so CI deploys to 100% until then.
