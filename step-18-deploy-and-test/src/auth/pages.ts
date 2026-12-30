@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { userStateFor } from "../state/client";
 import type { Auth } from "./create-auth";
 import { listMemberships } from "./memberships";
+import pageSend from "./page-send.js?raw";
 
 // The three small pages a person sees while connecting the server from Claude
 // or ChatGPT. Better Auth redirects to them with a SIGNED query (`sig`); each
@@ -30,6 +31,14 @@ const STYLE = `
 // The same filter Better Auth's browser client uses: keep only the parameters
 // the server signed (listed in ba_param), plus the signature itself.
 const SHARED_SCRIPT = `
+  ${pageSend.replace("export async function", "async function")}
+  // Every button waits while a request is on its way: a dropped one takes seconds to fail.
+  async function call(path, body, onRetry) {
+    const buttons = document.querySelectorAll("button");
+    for (const b of buttons) b.disabled = true;
+    try { return await send(path, body, onRetry); } finally { for (const b of buttons) b.disabled = false; }
+  }
+  const retrying = () => showError({ message: "The connection dropped. Trying again…" });
   function oauthQuery() {
     const params = new URLSearchParams(location.search);
     const signed = new Set(params.getAll("ba_param"));
@@ -38,11 +47,9 @@ const SHARED_SCRIPT = `
     return out.toString();
   }
   async function post(path, body) {
-    const res = await fetch("/api/auth" + path, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ ...body, oauth_query: oauthQuery() }),
-    });
+    // Safe to send twice: signing in or allowing again just starts over, and a
+    // second sign-up only says the account exists, so Sign in then works.
+    const res = await call(path, { ...body, oauth_query: oauthQuery() }, retrying);
     const data = await res.json().catch(() => ({}));
     // The signed OAuth query lasts 10 minutes. After that Better Auth answers
     // 400 { error: "invalid_signature" } with no message, so say what to do.
@@ -128,11 +135,7 @@ To use another one, connect again.</p>
     e.preventDefault();
     try {
       const organizationId = document.querySelector('input[name="org"]:checked').value;
-      const res = await fetch("/api/auth/organization/set-active", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ organizationId }),
-      });
+      const res = await call("/organization/set-active", { organizationId }, retrying);
       if (!res.ok) throw new Error("Could not choose that company. Please try again.");
       await post("/oauth2/continue", { postLogin: true });
     } catch (err) { showError(err); }
@@ -240,11 +243,7 @@ function signInHere(title: string, note: string, canSignUp: boolean): Response {
     `
   const val = (id) => document.getElementById(id).value;
   async function auth(path, body) {
-    const res = await fetch("/api/auth" + path, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(body),
-    });
+    const res = await call(path, body, retrying);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.message || "Something went wrong. Please try again.");
     location.reload();
@@ -345,11 +344,8 @@ export async function acceptInvitationPage(auth: Auth, request: Request): Promis
   const invitationId = ${JSON.stringify(id)};
   async function answer(path, message) {
     try {
-      const res = await fetch("/api/auth/organization/" + path, {
-        method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ invitationId }),
-      });
+      // No retry: an answer that did arrive would then come back as an error.
+      const res = await call("/organization/" + path, { invitationId });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || "Something went wrong. Please try again.");
       document.getElementById("accept").disabled = true;

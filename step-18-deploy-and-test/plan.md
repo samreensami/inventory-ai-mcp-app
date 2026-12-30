@@ -116,7 +116,8 @@ Instruction 4 asks for the eval script to run in CI. As approved in decision 4, 
 ### The first change: the chart
 
 1. **Release 1:** the widget says "Showing the first 1 group" instead of "1 groups", with a test.
-2. **Release 2 (after the 30 prompts on staging):** the description of `limit` tells the model to leave it out unless the user asks for a top few, so ChatGPT is less likely to ask for one month.
+2. **Release 2 (added 2026-12-30):** the sign-in pages try once more when the connection drops. No tool or description changes, so no evals. The reject test is done on this one.
+3. **Release 3 (after the 30 prompts on staging; this was release 2):** the description of `limit` tells the model to leave it out unless the user asks for a top few, so ChatGPT is less likely to ask for one month.
 
 ### Order of work
 
