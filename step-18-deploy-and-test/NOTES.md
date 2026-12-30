@@ -47,13 +47,24 @@ Route: FDE Hackathon
 - **First pipeline run, 2026-12-30: staging refused, nothing deployed.** Tests, architecture check and both builds passed. The staging deploy then stopped with a 403 while listing the queues, because the token covers one Worker and no queues. Production was skipped, so my approval gate is still unproven. In the code of `cf` 1.1.0, every `cf deploy` also rewrites the queue consumers and the Workflow, which would need write access to every queue in the account.
 - **So CI releases code only, and its tokens only read queues** (plan.md, decision 7). `scripts/release-version.ts` checks that the queue and Workflow settings match the live ones, uploads the build as a new version and makes it live. Changed settings, and changes to the report job, go out by hand with `npm run deploy:<environment>`.
 - **Tried here on 2026-12-30, nothing deployed.** Dry runs pass for both environments with my own sign-in; the wrong build and a changed queue setting are refused. Tests: 918 of 919 passed in the full run. The end-to-end import test ran past its 60-second limit while two halves ran at once; alone it passed, in 49 seconds. That is close to the limit, so it may fail again.
+- **I approved production by mistake, 2026-12-30.** On run #11 (commit `8d26cc5`) I meant to **reject** production to test the gate, and approved it instead. The comment on the approval still says "Testing the approval gate". So this was the pipeline's first production release, and I hadn't planned it.
+  - **What went live:** version `9a39acc1-4ec8-4adb-929a-96bfc6db51b5`, replacing `dee30087-5a00-47b1-b534-b8677909e9ad` (commit `7ea444f`). Between the two commits, git shows changes only to the workflow, release scripts, their test, `package.json` scripts and notes. No app code, config or dependency changed. The two versions have the same bindings and compatibility date.
+  - **Checked by Claude after it:** the live check passes, a signed-in Northwind call returns the expected 140 orders and PKR 2,415,160, and the logs since the release show no failed request. They do show "This socket has been closed" database messages, which staging showed before this release; the cause is still open. I then checked Riverside in ChatGPT: 140 orders, PKR 2,415,160, average 17,251.14, all 12 months in the chart.
+  - **What the run proved:** both tokens have enough access, and production waited 26 minutes for me before it started. **Not proved yet:** that Reject keeps production unchanged.
+  - **Lesson:** a comment doesn't decide anything, the button does. Next time I read the button before I press it.
+- **Seen on production's first code-only release:** it didn't register a new version of the Workflow. So the rule stays: changes to the report job go out by hand.
+- **ChatGPT's connection had expired, and the deploy didn't cause it (2026-12-30).** I noticed it right after the release and had to reconnect. The logs and the sign-in database show why:
+  - An access token lasts one hour. To stay connected, an app must ask for `offline_access`, which gives it a refresh token. Claude asked for it; ChatGPT asked only for `sales:read`, on staging and on production, so it never had a refresh token.
+  - ChatGPT's last sign-in was on 2026-12-29 at 17:25 UTC, so its token ran out about 18:25 UTC, more than 19 hours before the release (13:55 UTC). Claude's connection carried on across the release.
+  - **So for now ChatGPT needs a reconnect after about an hour.** Still to decide: whether our server can get ChatGPT to ask for `offline_access`, without asking for more rights than it needs.
+- **Release 1, the chart wording (not pushed yet).** A chart cut to one group now says "Showing the first 1 group" instead of "1 groups" (`firstGroupsNote` in `widgets/shared/format.ts`), with a test. No tool, description or data changed. Full local run: all 920 tests pass (51 files).
 - **Evals stay by hand** (plan.md, decision 4), so CI doesn't block on their pass rate as instruction 4 asks. My approval does.
 
 ### Still to do by hand
 
 - Done 2026-12-30: both GitHub environments and their Cloudflare tokens (Editor on one Worker each, 90 days). Only `main` can deploy, and production waits for my approval. Renew both tokens before they expire.
-- Add **Queues Read** to both Cloudflare tokens.
-- Push the pipeline, look at staging, and **reject** production once, to prove the gate holds.
+- Done 2026-12-30: **Queues Read** added to both Cloudflare tokens.
+- On release 1 (the chart wording): **reject** production first, check that its version is still `9a39acc1`, then use **Re-run failed jobs** and approve.
 
 ### Tests
 

@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { MAX_STRUCTURED_CHARS, structuredSize } from "../src/widgets/payload";
 import { MAX_CHOICES } from "../src/sales/order-form";
 import { ORDERS_TABLE, ORDER_FORM, TASK_STATUS, SALES_CHART, WIDGETS } from "../src/widgets/resources";
+import { firstGroupsNote } from "../widgets/shared/format";
 import { type TestUser, callTool, createUser, expectMissingScope, postMcp, postTool, tokenFor } from "./helpers";
 import { seedFixture } from "./sales-fixture";
 
@@ -162,6 +163,14 @@ describe("the widget's own calls (callServerTool) are checked like the model's",
 });
 
 describe("SalesChart: get_sales_summary", () => {
+  it("the note under a cut chart says 1 group, and 2 groups", async () => {
+    expect(firstGroupsNote(1, "en")).toBe("Showing the first 1 group. Ask for a higher limit or fewer dates to see more.");
+    expect(firstGroupsNote(2, "en")).toContain("the first 2 groups.");
+    // What ChatGPT did on 2026-12-29: a limit of 1 cuts the months, so the note shows.
+    const cut = await callTool(ownerToken, "get_sales_summary", { group_by: "month", limit: 1 });
+    expect(cut.result?.structuredContent).toMatchObject({ truncated: true });
+  });
+
   it("still returns a full text summary next to the rows the chart draws", async () => {
     const body = await callTool(ownerToken, "get_sales_summary", { group_by: "month" });
     const text = body.result?.content?.[0]?.text ?? "";

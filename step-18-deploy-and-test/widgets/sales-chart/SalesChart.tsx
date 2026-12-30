@@ -9,7 +9,7 @@
 // or HTML, so it is escaped and never read as markup.
 import { type App } from "@modelcontextprotocol/ext-apps/react";
 import { useCallback, useRef, useState } from "react";
-import { formatCount, formatDate, formatMoney } from "../shared/format";
+import { firstGroupsNote, formatCount, formatDate, formatMoney } from "../shared/format";
 import { ErrorMessage, Loading, Note } from "../shared/Status";
 import { type ToolResultLike, errorOf, structuredOf } from "../shared/toolResult";
 import { useStockroomApp } from "../shared/useStockroomApp";
@@ -247,7 +247,7 @@ export function SalesChart() {
         <RankedBars bars={summary.bars} locale={locale} />
       )}
 
-      {summary.truncated && <Note message={`Showing the first ${summary.bars.length} groups. Ask for a higher limit or fewer dates to see more.`} />}
+      {summary.truncated && <Note message={firstGroupsNote(summary.bars.length, locale)} />}
       {switchError && <ErrorMessage message={switchError} />}
 
       {/* The same numbers as a table, for screen readers. */}
