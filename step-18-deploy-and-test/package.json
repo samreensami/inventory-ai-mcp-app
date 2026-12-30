@@ -14,7 +14,7 @@
     "build:production": "npm run build:widgets && cf build --mode production",
     "deploy:staging": "npm run build:widgets && cf deploy --mode staging --no-provision",
     "deploy:production": "npm run build:widgets && cf deploy --mode production --no-provision",
-    "deploy:prebuilt": "cf deploy --prebuilt --no-provision",
+    "release:prebuilt": "node scripts/release-version.ts",
     "check:build": "node scripts/check-build.ts",
     "check:live": "node scripts/check-live.ts",
     "build:widgets": "node scripts/build-widgets.ts",

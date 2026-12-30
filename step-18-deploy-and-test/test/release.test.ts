@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import workflow from "../../.github/workflows/step-18.yml?raw";
 import { ENVIRONMENTS } from "../environments";
-import { buildProblems, liveProblems, needsDeploy, whyNotRelease } from "../scripts/release-lib";
+import { buildProblems, liveProblems, needsDeploy, settingsProblems, whyNotRelease } from "../scripts/release-lib";
 
 // Step 18, instruction 4: the pipeline's own decisions. A mistake here would
 // skip a deploy that matters, or put the wrong code in production.
@@ -72,6 +72,59 @@ describe("the build check", () => {
   });
 });
 
+describe("the settings check", () => {
+  // What cf wrote and Cloudflare returned on 2026-12-30, with short names.
+  const build = () => ({
+    name: "app",
+    triggers: [
+      { type: "queue", name: "imports", deadLetterQueue: "dead", maxBatchSize: 10, maxBatchTimeout: 5, maxConcurrency: 2, maxRetries: 3, retryDelay: 30 },
+      { type: "queue", name: "dead", maxBatchSize: 10, maxBatchTimeout: 5, maxConcurrency: 1, maxRetries: 5, retryDelay: 60 },
+    ] as Record<string, unknown>[],
+    exports: { default: { type: "worker" }, Report: { type: "workflow", name: "report" } } as Record<string, Record<string, unknown>>,
+  });
+  const queues = () => [
+    { queue_name: "imports", consumers: [{ script: "app", dead_letter_queue: "dead", settings: { batch_size: 10, max_retries: 3, max_wait_time_ms: 5000, max_concurrency: 2, retry_delay: 30 } }] },
+    { queue_name: "dead", consumers: [{ script: "app", settings: { batch_size: 10, max_retries: 5, max_wait_time_ms: 5000, max_concurrency: 1, retry_delay: 60 } }] },
+    { queue_name: "someone-elses", consumers: [{ script: "other", settings: { batch_size: 1 } }] },
+  ];
+  const workflows = { report: { script_name: "app", class_name: "Report" } };
+
+  it("passes when nothing differs, and ignores other Workers' queues", () => {
+    expect(settingsProblems(build(), queues(), workflows)).toEqual([]);
+  });
+
+  it("names every queue setting that differs", () => {
+    for (const [key, value] of Object.entries({ deadLetterQueue: "x", maxBatchSize: 9, maxBatchTimeout: 6, maxConcurrency: 3, maxRetries: 4, retryDelay: 31 })) {
+      for (const changed of [value, undefined]) {
+        const config = build();
+        config.triggers[0]![key] = changed;
+        const problems = settingsProblems(config, queues(), workflows);
+        expect(problems, key).toHaveLength(1);
+        expect(problems[0]).toContain(key);
+      }
+    }
+  });
+
+  it("refuses a queue added, removed or taken by another Worker", () => {
+    expect(settingsProblems(build(), queues().slice(1), workflows).join()).toContain("doesn't consume the queue imports");
+    const fewer = build();
+    fewer.triggers.pop();
+    expect(settingsProblems(fewer, queues(), workflows).join()).toContain("still consumes dead");
+    const taken = queues();
+    taken[0]!.consumers[0]!.script = "other";
+    expect(settingsProblems(build(), taken, workflows)).toHaveLength(1);
+  });
+
+  it("refuses another Workflow, and anything it can't compare", () => {
+    expect(settingsProblems(build(), queues(), {})).toHaveLength(1);
+    expect(settingsProblems(build(), queues(), { report: { script_name: "other", class_name: "Report" } })).toHaveLength(1);
+    const more = build();
+    more.triggers.push({ type: "cron", schedule: "0 * * * *" });
+    more.exports.Report!.limits = { steps: 5 };
+    expect(settingsProblems(more, queues(), workflows)).toHaveLength(2);
+  });
+});
+
 describe("the live check", () => {
   const url = "https://server.example";
   /** A healthy server, with some answers replaced. */
@@ -114,16 +167,18 @@ describe("the workflow", () => {
     expect(jobs.staging).toContain("needs: build");
     expect(jobs.production).toContain("needs: staging");
     expect(jobs.production).toContain("name: step-18-production");
-    expect(jobs.production!.indexOf("release-gate.ts release")).toBeLessThan(jobs.production!.indexOf("deploy:prebuilt"));
+    expect(jobs.production!.indexOf("release-gate.ts release")).toBeLessThan(jobs.production!.indexOf("release:prebuilt"));
   });
 
   it("gives a Cloudflare token to the two deploy steps and nothing else", () => {
     for (const [name, text] of Object.entries(jobs)) {
       const withToken = text.split(/^ {6}- /m).filter((part) => part.includes("{{ secrets."));
       expect(withToken.length, name).toBe(name === "staging" || name === "production" ? 1 : 0);
-      for (const part of withToken) expect(part).toContain("npm run deploy:prebuilt");
+      for (const part of withToken) expect(part).toContain(`npm run release:prebuilt -- --env ${name} `);
     }
     expect(workflow).not.toContain("pull_request_target");
+    // cf deploy would need a token that can change every queue in the account.
+    expect(workflow).not.toMatch(/cf deploy|npm run deploy/);
   });
 
   it("pins every action to an exact commit", () => {

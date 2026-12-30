@@ -159,9 +159,10 @@ jobs:
           name: step-18-staging
           path: step-18-deploy-and-test/.cloudflare/output/
       - run: npm run check:build -- --env staging
-      # No --secrets-file: a deploy keeps the Worker's own secrets.
+      # Code only: queue and Workflow settings are checked, never changed
+      # (scripts/release-version.ts). The Worker keeps its own secrets.
       - name: Deploy staging
-        run: npm run deploy:prebuilt -- --tag "${GITHUB_SHA::12}" --message "CI run $GITHUB_RUN_ID"
+        run: npm run release:prebuilt -- --env staging --tag "${GITHUB_SHA::12}" --message "CI run $GITHUB_RUN_ID"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -214,7 +215,7 @@ jobs:
           path: step-18-deploy-and-test/.cloudflare/output/
       - run: npm run check:build -- --env production
       - name: Deploy production
-        run: npm run deploy:prebuilt -- --tag "${GITHUB_SHA::12}" --message "CI run $GITHUB_RUN_ID"
+        run: npm run release:prebuilt -- --env production --tag "${GITHUB_SHA::12}" --message "CI run $GITHUB_RUN_ID"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

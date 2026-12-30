@@ -61,6 +61,61 @@ export function buildProblems(name: EnvironmentName, mode: unknown, workerConfig
   return problems;
 }
 
+/** A queue as `cf queues list` returns it: only what the check below reads. */
+export interface LiveQueue {
+  queue_name: string;
+  consumers?: { script?: string; dead_letter_queue?: string; settings?: Record<string, number | undefined> }[];
+}
+/** A Workflow as `cf workflows get` returns it. */
+export interface LiveWorkflow {
+  script_name?: string;
+  class_name?: string;
+}
+
+/**
+ * How the build's queue and Workflow settings differ from the live ones. CI
+ * releases code only, because its token can't change queues. So a changed
+ * setting must stop the release: otherwise the code would go live without it.
+ */
+export function settingsProblems(workerConfig: unknown, queues: readonly LiveQueue[], workflows: Readonly<Record<string, LiveWorkflow>>): string[] {
+  const config = workerConfig as { name: string; triggers?: Record<string, unknown>[]; exports?: Record<string, Record<string, unknown>> };
+  const problems: string[] = [];
+  const wanted = new Set<unknown>();
+  for (const { type, name, deadLetterQueue, maxBatchSize, maxBatchTimeout, maxRetries, maxConcurrency, retryDelay, ...rest } of config.triggers ?? []) {
+    if (type !== "queue" || Object.keys(rest).length > 0) {
+      problems.push(`This check doesn't know the trigger ${[type, name, ...Object.keys(rest)].join(" ")}.`);
+      continue;
+    }
+    wanted.add(name);
+    const live = queues.find((queue) => queue.queue_name === name)?.consumers?.find((consumer) => consumer.script === config.name);
+    if (!live) {
+      problems.push(`${config.name} doesn't consume the queue ${String(name)}.`);
+      continue;
+    }
+    for (const [label, built, now] of [
+      ["deadLetterQueue", deadLetterQueue, live.dead_letter_queue],
+      ["maxBatchSize", maxBatchSize, live.settings?.batch_size],
+      // The config counts seconds, the API milliseconds.
+      ["maxBatchTimeout", maxBatchTimeout === undefined ? undefined : Number(maxBatchTimeout) * 1000, live.settings?.max_wait_time_ms],
+      ["maxRetries", maxRetries, live.settings?.max_retries],
+      ["maxConcurrency", maxConcurrency, live.settings?.max_concurrency],
+      ["retryDelay", retryDelay, live.settings?.retry_delay],
+    ] as const) {
+      if ((built ?? null) !== (now ?? null)) problems.push(`${String(name)}: ${label} is ${String(built)} in this build and ${String(now)} live.`);
+    }
+  }
+  for (const queue of queues) {
+    if (!wanted.has(queue.queue_name) && queue.consumers?.some((consumer) => consumer.script === config.name)) problems.push(`${config.name} still consumes ${queue.queue_name}, which this build doesn't.`);
+  }
+  for (const [className, { type, name, ...rest }] of Object.entries(config.exports ?? {})) {
+    if (type !== "workflow") continue;
+    const live = workflows[String(name)];
+    if (live?.script_name !== config.name || live.class_name !== className) problems.push(`The Workflow ${String(name)} doesn't run ${className} from ${config.name}.`);
+    if (Object.keys(rest).length > 0) problems.push(`This check doesn't know the Workflow settings ${Object.keys(rest).join(", ")}.`);
+  }
+  return problems;
+}
+
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 /** Better Auth's own endpoints that src/auth/closed-endpoints.ts must keep shut. */

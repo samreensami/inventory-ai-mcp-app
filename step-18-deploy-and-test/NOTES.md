@@ -44,11 +44,15 @@ Route: FDE Hackathon
 - **CI/CD built, 2026-12-29 (instruction 4), not run on GitHub yet.** After the tests, `main` builds staging and production from one commit, deploys staging, checks it live and waits for my approval before production. Commits that change only notes or screenshots deploy nothing. The decisions are in `scripts/release-lib.ts`, tested in `test/release.test.ts`. Full local run: all 915 tests pass (51 files).
 - **What stops a bad release:** the build check refuses a build with the other environment's names or IDs, or a secret's value; production goes out only if its commit is the newest one on staging; and the live check runs after each deploy. Tried by hand: both real builds pass, production's build offered as staging's is refused, and both live servers pass.
 - **Staging CI token replaced, 2026-12-30 entry.** The first token was shown in a screenshot by accident before the pipeline ever ran. I rolled it in Cloudflare, which gives it a new value, and updated the GitHub secret (GitHub shows it changed 2026-12-29 19:21 UTC). The token was meant for the staging Worker only, so production was not in its scope.
+- **First pipeline run, 2026-12-30: staging refused, nothing deployed.** Tests, architecture check and both builds passed. The staging deploy then stopped with a 403 while listing the queues, because the token covers one Worker and no queues. Production was skipped, so my approval gate is still unproven. In the code of `cf` 1.1.0, every `cf deploy` also rewrites the queue consumers and the Workflow, which would need write access to every queue in the account.
+- **So CI releases code only, and its tokens only read queues** (plan.md, decision 7). `scripts/release-version.ts` checks that the queue and Workflow settings match the live ones, uploads the build as a new version and makes it live. Changed settings, and changes to the report job, go out by hand with `npm run deploy:<environment>`.
+- **Tried here on 2026-12-30, nothing deployed.** Dry runs pass for both environments with my own sign-in; the wrong build and a changed queue setting are refused. Tests: 918 of 919 passed in the full run. The end-to-end import test ran past its 60-second limit while two halves ran at once; alone it passed, in 49 seconds. That is close to the limit, so it may fail again.
 - **Evals stay by hand** (plan.md, decision 4), so CI doesn't block on their pass rate as instruction 4 asks. My approval does.
 
 ### Still to do by hand
 
 - Done 2026-12-30: both GitHub environments and their Cloudflare tokens (Editor on one Worker each, 90 days). Only `main` can deploy, and production waits for my approval. Renew both tokens before they expire.
+- Add **Queues Read** to both Cloudflare tokens.
 - Push the pipeline, look at staging, and **reject** production once, to prove the gate holds.
 
 ### Tests

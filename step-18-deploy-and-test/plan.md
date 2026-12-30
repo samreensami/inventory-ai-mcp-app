@@ -67,7 +67,7 @@ When there is a domain, it goes under `domains` in the production part of the co
 
 ## CI/CD (instruction 4)
 
-**Status of this section:** approved by me on 2026-12-29, as recommended (decisions 5 and 6). The rest of the plan was approved on 2026-12-28.
+**Status of this section:** approved by me on 2026-12-29, as recommended (decisions 5 and 6), and decision 7 on 2026-12-30. The rest of the plan was approved on 2026-12-28.
 
 ### Decisions for me
 
@@ -75,6 +75,7 @@ When there is a domain, it goes under `domains` in the production part of the co
 | --- | --- | --- | --- |
 | 5 | What goes in the first release? | **Only the chart's wording** ("Showing the first 1 group"). It is a real change I can see, and no tool description changes, so no evals are needed. The description fix is the second release | Both halves at once. A changed description means all 30 prompts again, in Claude and in ChatGPT, on staging first |
 | 6 | Do notes and screenshots start a deploy? | **No.** They still run the tests. Staging deploys only when something else changed since the last commit deployed there | Every push deploys. Simpler, but each notes commit leaves another production approval waiting |
+| 7 | How does CI get at the queues? (Asked on 2026-12-30, when the first run was refused) | **Read only.** CI releases code; I put queue and Workflow settings live by hand | Queues Edit for both tokens. CI could then do everything, but each token could change every queue in the account |
 
 ### What happens on a push
 
@@ -82,8 +83,8 @@ When there is a domain, it goes under `domains` in the production part of the co
 | --- | --- | --- | --- |
 | 1. Test | every push and pull request | architecture check, typecheck, cross-tenant tests, all other tests (as now, about 3 minutes) | none |
 | 2. Build | `main`, after 1 passes | builds staging and production from the same commit, checks that neither holds the other's names or IDs, and keeps both builds | none |
-| 3. Staging | after 2 | `cf deploy --prebuilt`, then the live check | staging's token |
-| 4. Production | after 3, **and after I approve** | checks this commit is still the one on staging, `cf deploy --prebuilt`, then the live check | production's token, only after I approve |
+| 3. Staging | after 2 | checks the queue and Workflow settings, uploads the build as a new version and makes it live, then the live check | staging's token |
+| 4. Production | after 3, **and after I approve** | checks this commit is still the one on staging, then the same as stage 3 | production's token, only after I approve |
 
 - **The live check** (new script, no sign-in): `/mcp` refuses a missing and a fake token, the sign-in page loads, the closed company endpoints answer 404, and the sign-in details name the right address. If it fails, the run fails and I roll back by hand.
 - **One deploy at a time** for each environment, and a running deploy is never cancelled halfway.
@@ -97,7 +98,10 @@ Instruction 4 asks for the eval script to run in CI. As approved in decision 4, 
 ### Tokens
 
 - **Two Cloudflare tokens, one per environment,** each with the **Editor** role on **one Worker only**. This is better than the risk noted under Secrets above: a leaked staging token couldn't touch production or steps 14 to 17.
-- Cloudflare's guide says Editor on the Worker is enough to deploy one with D1, KV and Hyperdrive bindings. It doesn't say so for **queue consumers and the Workflow**, which a deploy also sets. The first staging run will show it. If it is refused, I add only the permission it names, and note it here.
+- Cloudflare's guide says Editor on the Worker is enough to deploy one with D1, KV and Hyperdrive bindings. It doesn't say so for **queue consumers and the Workflow**, which a deploy also sets. The first staging run, on 2026-12-30, was refused at the list of queues.
+- **So each token also gets Queues Read, and CI no longer runs `cf deploy`** (decision 7). That command also rewrites the queue consumers and the Workflow, so with read access it would put the code live and then fail. `scripts/release-version.ts` uploads a version and makes it live instead.
+- **A changed setting can't be missed:** the same script compares the build's queue and Workflow settings with the live ones first, and releases nothing if they differ. Then I run `npm run deploy:<environment>` by hand and run the job again.
+- **Two limits of a code-only release.** (1) Every `cf deploy` also registers a new version of the Workflow, and I found nothing in Cloudflare's docs on whether a running Workflow picks up new code without that. So after a change to the report job (`src/reports/` and what it uses), I deploy by hand too, until a test on staging shows otherwise. (2) Logging settings (`observability`) and a custom domain also need a hand deploy, and the check doesn't compare them.
 - Each has an expiry date, and is stored as a GitHub **environment** secret, which only that environment's job can read.
 - The Worker's own secrets are **not** given to GitHub. A deploy keeps the ones already set.
 
@@ -126,7 +130,7 @@ Gradual rollout and the practice rollback stay in instruction 6, so CI deploys t
 
 ### Unchanged from the approved plan
 
-**"Build once" means once per environment.** `cf` records the mode in the build and refuses to deploy a staging build as production. So CI builds both from the same commit with the same lockfile, keeps them, and deploys each with `cf deploy --prebuilt`. The code is the same; only the names and IDs differ.
+**"Build once" means once per environment.** `cf` records the mode in the build and refuses to deploy a staging build as production. So CI builds both from the same commit with the same lockfile, keeps them, and releases each one without building again. The code is the same; only the names and IDs differ.
 
 Migrations are not run by CI. I approve each one, and it runs on staging first.
 
