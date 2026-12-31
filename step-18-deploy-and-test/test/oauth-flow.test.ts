@@ -1,4 +1,4 @@
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BASE_URL, MCP_URL, type TestUser, addMember, callTool, createUser, postTool, removeMember } from "./helpers";
 import { seedFixture } from "./sales-fixture";
@@ -68,9 +68,11 @@ async function registerClient(browser: Browser): Promise<string> {
 }
 
 /** From "Connect" to the page after sign-in: /consent, or /select-company. */
-async function signIn(user: TestUser, scope: string) {
+async function signIn(user: TestUser, scope: string, allowedScopes?: string[]) {
   const browser = new Browser();
   const clientId = await registerClient(browser);
+  // Registering always gives an app every scope, so a narrower one is set by hand.
+  if (allowedScopes) await env.AUTH_DB.prepare(`UPDATE "oauthClient" SET "scopes" = ? WHERE "clientId" = ?`).bind(JSON.stringify(allowedScopes), clientId).run();
   const { verifier, challenge } = await pkce();
   const url = new URL(`${BASE_URL}/api/auth/oauth2/authorize`);
   url.search = new URLSearchParams({
@@ -160,6 +162,50 @@ describe("connect, use, refresh", () => {
     const back = await consent(browser, consentUrl);
     const { body } = await exchange(clientId, back.searchParams.get("code") ?? "", verifier);
     expect(claims(body.access_token).org_id).toBe(boss.orgId);
+  });
+});
+
+describe("staying connected (step 18: ChatGPT asks only for sales:read)", () => {
+  it("an app that doesn't ask for a refresh token gets one, shown on the consent page first", { timeout: 40_000 }, async () => {
+    const { browser, clientId, verifier, page } = await signIn(user, "sales:read");
+    expect(new URL(page).searchParams.get("scope")).toBe("sales:read offline_access");
+    expect(await (await browser.fetch(page)).text()).toContain("Stay connected without signing in again");
+    const back = await consent(browser, page);
+    const first = await exchange(clientId, back.searchParams.get("code") ?? "", verifier);
+    expect(first.body.refresh_token).toBeTypeOf("string");
+
+    const second = await refresh(clientId, first.body.refresh_token ?? "");
+    expect(second.status, JSON.stringify(second.body.error)).toBe(200);
+    expect(claims(second.body.access_token)).toMatchObject({ sub: user.userId, org_id: user.orgId });
+    expect((await postTool(second.body.access_token, "list_orders")).status).toBe(200);
+    // Staying connected adds no right to change anything.
+    expect(String(claims(second.body.access_token).scope).split(" ").sort()).toEqual(["offline_access", "sales:read"]);
+    expect((await postTool(second.body.access_token, "create_order", {})).status).toBe(403);
+  });
+
+  it("an app allowed sales:read only still connects, without a refresh token", { timeout: 40_000 }, async () => {
+    const { browser, clientId, verifier, page } = await signIn(user, "sales:read", ["sales:read"]);
+    expect(new URL(page).searchParams.get("scope")).toBe("sales:read");
+    const back = await consent(browser, page);
+    const { status, body } = await exchange(clientId, back.searchParams.get("code") ?? "", verifier);
+    expect(status).toBe(200);
+    expect(body.refresh_token).toBeUndefined();
+  });
+
+  it("a scope we don't know is still refused", async () => {
+    const browser = new Browser();
+    const url = new URL(`${BASE_URL}/api/auth/oauth2/authorize`);
+    url.search = new URLSearchParams({
+      response_type: "code", client_id: await registerClient(browser), redirect_uri: REDIRECT, scope: "sales:read everything", state: "s",
+      code_challenge: (await pkce()).challenge, code_challenge_method: "S256", resource: MCP_URL,
+    }).toString();
+    expect((await browser.fetch(url)).headers.get("location")).toContain("error=invalid_scope");
+  });
+
+  it("the 401 and the resource metadata don't name offline_access, as the MCP spec asks", async () => {
+    expect((await postTool(undefined, "list_orders")).headers.get("www-authenticate")).not.toContain("offline_access");
+    const metadata = await exports.default.fetch(`${BASE_URL}/.well-known/oauth-protected-resource/mcp`);
+    expect(await metadata.text()).not.toContain("offline_access");
   });
 });
 

@@ -4,6 +4,7 @@ import { env, waitUntil } from "cloudflare:workers";
 import { auditCall } from "./audit/audit";
 import { readCall } from "./audit/call";
 import { getAuth } from "./auth/auth";
+import { handleAuth } from "./auth/stay-connected";
 import { isClosedAuthPath } from "./auth/closed-endpoints";
 import { MCP_PATH, REQUIRED_SCOPES } from "./auth/create-auth";
 import { claimsSchema } from "./auth/identity";
@@ -198,7 +199,7 @@ export default {
     // documents clients read after their first 401.
     if (pathname.startsWith("/api/auth/") || AUTH_DISCOVERY_PATHS.has(pathname)) {
       if (isClosedAuthPath(pathname)) return new Response("Not found\n", { status: 404 });
-      return getAuth().handler(request);
+      return handleAuth(getAuth(), request);
     }
 
     if (request.method === "GET") {

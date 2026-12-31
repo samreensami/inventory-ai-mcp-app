@@ -117,7 +117,8 @@ Instruction 4 asks for the eval script to run in CI. As approved in decision 4, 
 
 1. **Release 1:** the widget says "Showing the first 1 group" instead of "1 groups", with a test.
 2. **Release 2 (added 2026-12-30):** the sign-in pages try once more when the connection drops. No tool or description changes, so no evals. The reject test was meant for this one, but I approved it by mistake again (run #14). Done the same day by re-running only the `production` job of run #14 and rejecting it: the job never started, and production didn't change.
-3. **Release 3 (after the 30 prompts on staging; this was release 2):** the description of `limit` tells the model to leave it out unless the user asks for a top few, so ChatGPT is less likely to ask for one month.
+3. **Release 3 (added 2027-01-01):** ChatGPT gets a refresh token, so it no longer needs a reconnect every hour. No tool or description changes, so no evals. On staging I reconnect ChatGPT once, wait more than an hour, and ask again **before** I approve production.
+4. **Release 4: postponed (my decision, 2027-01-01), kept as a known issue in NOTES.md.** If I make it, it needs the 30 prompts on staging first. It would change this: the description of `limit` tells the model to leave it out unless the user asks for a top few, so ChatGPT is less likely to ask for one month.
 
 ### Order of work
 

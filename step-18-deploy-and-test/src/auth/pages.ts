@@ -216,7 +216,7 @@ ${company ? `for <strong>${esc(company.name)}</strong>` : ""}.</p>
 ${goesTo.local ? `<p class="warn">This is an app on your own computer. Allow it only if you started connecting it yourself just now.</p>` : ""}
 <p class="muted">The app calls itself “${esc(name ?? "no name given")}”. Stockroom hasn't checked that name, and anyone can choose any
 name, so go by the address above. Its ID is <code>${esc(clientId)}</code>.</p>
-<p>It is asking to:</p><ul>${list || "<li>Use the server</li>"}</ul>
+<p>If you allow it, it can:</p><ul>${list || "<li>Use the server</li>"}</ul>
 <button id="allow">Allow</button> <button id="deny">Deny</button>`,
     `
   document.getElementById("allow").addEventListener("click", () => post("/oauth2/consent", { accept: true }).catch(showError));
