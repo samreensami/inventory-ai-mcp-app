@@ -64,19 +64,27 @@ Route: FDE Hackathon
   - **What went live:** version `dfcd0739-0532-40d1-a2a8-3007653ff5cd`, replacing `9a39acc1`. It was the release I meant to approve afterwards, and I had already seen the new wording on staging in ChatGPT.
   - **Checked by Claude after it:** the live check passes, a signed-in Northwind call returns 140 orders and PKR 2,415,160, and production's chart page has the new wording and not the old. I haven't looked at it in ChatGPT on production yet.
   - **Reject is still untested, after two tries.** Twice, code reached production when I meant to stop it. The gate waits for me, but it can't tell a slip from a decision. Next try, on the "Failed to fetch" release: no comment, and I click **Reject** with the mouse.
-- **Release 2, a retry on the sign-in pages (not pushed yet).** If a request gets no answer, the page says "The connection dropped. Trying again…" and sends it once more (`src/auth/page-send.js`). If that fails too, it says to check the connection and press the button again. Buttons are off while a request is on its way.
+- **Release 2, a retry on the sign-in pages (commit `5b1b04c`, on staging and production since 2026-12-30).** If a request gets no answer, the page says "The connection dropped. Trying again…" and sends it once more (`src/auth/page-send.js`). If that fails too, it says to check the connection and press the button again. Buttons are off while a request is on its way.
   - **Only where twice is harmless:** sign in, create account, choose a company, Allow and Deny. Accepting or declining an invitation is not repeated, because an answer that did arrive would then come back as an error. An answer from the server, even an error, is never repeated.
   - **Tried by Claude in a real browser,** on a local server with requests dropped on purpose: the second try went through, and two failures gave the clear message.
   - **Not proven yet:** that the second try gets through on a real dropped HTTP/3 connection. Claude sent 23 more harmless requests to staging after idle waits, and none dropped, so there was nothing to retry.
   - **Tests: all 925 have passed, but not in one clean run.** One orders test ("gives every order its own number when several arrive at once") fails now and then on my computer: twice so far, then four passes in a row. The likely cause is the clock of the local test database (Docker), which was seen jumping by about 7 seconds. A jump forward makes the database's 5-second limit fire after about 1.5 seconds. The orders code is unchanged since step 17. Half of the suite also had to be started again, because two halves set the same local test password at the same moment.
   - **Its limit:** the page itself can fail to load for the same reason (`ERR_QUIC_PROTOCOL_ERROR` on staging, 2026-12-30), and no code in the page can help then. Loading it again does. A custom domain would let us turn HTTP/3 off.
+- **I approved production by mistake a third time, 2026-12-30.** On run #14 (release 2) I meant to click **Reject** and clicked **Approve and deploy**. GitHub showed "There was a problem approving one of the gates", but it recorded one approval and the deploy started at 17:19 UTC. I don't know what caused that message.
+  - **What went live:** version `2440889c-e35e-4030-baea-891df1f58f08`, replacing `dfcd0739`. The only app change is the sign-in retry, which had passed CI's tests and staging's live check.
+  - **Checked by Claude after it:** the live check passes, the sign-in page has the retry, a call without a token gets 401, and a signed-in Northwind call returns 140 orders and PKR 2,415,160. The logs since the release show no failed request, but still show "This socket has been closed" database messages (cause still open). Not checked: Riverside, and a new sign-in from ChatGPT on production.
+  - **Reject was still untested after three tries.** Three times the gate waited, and three times I let the code through when I meant to stop it. So a real release is the wrong place to practise.
+  - **The next try was one where a slip changes nothing:** re-running only the `production` job of run #14, which would deploy the code production already runs.
+- **Reject works, tested 2026-12-30 (run #14, second attempt; `ci-reject.png`).** I re-ran the `production` job at 17:34 UTC and rejected it at 17:36. Checked by Claude: GitHub recorded a rejection, the job ended without running a single step or getting a runner, so it never had the production token, and production stayed on `2440889c`, deployed at 17:19. The live check still passes.
+  - Run #14 shows as failed because of this. That is the expected result, and I leave it.
+  - **Its limit:** the rejected code was the same as the code already live. The test shows that a rejected job doesn't start; it can't make me press the right button on a real release.
 - **Evals stay by hand** (plan.md, decision 4), so CI doesn't block on their pass rate as instruction 4 asks. My approval does.
 
 ### Still to do by hand
 
 - Done 2026-12-30: both GitHub environments and their Cloudflare tokens (Editor on one Worker each, 90 days). Only `main` can deploy, and production waits for my approval. Renew both tokens before they expire.
 - Done 2026-12-30: **Queues Read** added to both Cloudflare tokens.
-- On the next release (the "Failed to fetch" retry): **reject** production first, by mouse and with no comment, check that its version is still `dfcd0739`, then use **Re-run failed jobs** and approve.
+- Done 2026-12-30: the reject test (run #14, second attempt). Production stayed on `2440889c`.
 
 ### Tests
 
